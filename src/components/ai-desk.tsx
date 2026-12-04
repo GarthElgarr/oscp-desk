@@ -9,6 +9,7 @@ import { RainColor } from "@/components/rain-color";
 import { CoverImage } from "@/components/cover-image";
 import { AiStack } from "@/components/ai-stack";
 import { AiRecon } from "@/components/ai-recon";
+import { AiAgents } from "@/components/ai-agents";
 import { previewPathPrefix } from "@/lib/preview-path-prefix";
 import { getExam, getExamServer, subscribeExam } from "@/lib/exam-lock";
 
@@ -127,7 +128,7 @@ export function AiDesk() {
                 <p className="ai-kicker font-mono text-xs tracking-widest text-primary">PEN-300 · NEURAL CORE</p>
                 <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Kerberos AI Desk</h1>
                 <p className="mt-1 max-w-2xl text-sm text-muted">
-                  The lab method. On an AI target, passive recon comes before a chat message. Then name the control, make one change, and write the hop. Reset clears the ticks on this desk only. The Security desk is left alone. This page does not build the payload. The other desk has the builders.
+                  The lab method. On an AI target, passive recon comes before a chat message. Agent attacks come next: enumerate the agent, then pair one input channel with one output channel. Then name the control, make one change, and write the hop. Reset clears the ticks on this desk only. The Security desk is left alone. This page does not build the payload. The other desk has the builders.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -173,7 +174,7 @@ export function AiDesk() {
                     onKeyDown={(event) => {
                       if (event.key === "Escape") setSearchOpen(false);
                     }}
-                    placeholder="Search: passive, chat01, RAG, AMSI, stack"
+                    placeholder="Search: passive, chat01, RAG, agent, stack"
                     className="w-full min-w-0 bg-transparent text-sm text-fg outline-none placeholder:text-muted"
                   />
                 </label>
@@ -209,6 +210,7 @@ export function AiDesk() {
           <div className="flex min-w-0 flex-col gap-3">
             {section === "Stack" || section === "All" ? <AiStack /> : null}
             {section === "Recon" || section === "All" ? <AiRecon /> : null}
+            {section === "Agent Attacks" || section === "All" ? <AiAgents /> : null}
             {visible.map((item) => (
               <AiCard
                 key={item.id}
