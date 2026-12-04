@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
-import { AI_TECHNIQUES } from "../data/pen300.ts";
+import { AI_SECTIONS, AI_TECHNIQUES } from "../data/pen300.ts";
 import { AI_WHY } from "../data/pen300-why.ts";
 
 const ADDED = [
@@ -86,4 +87,157 @@ test("the AI recon cards cover repo files, discovery, fingerprinting, and RAG me
   assert.match(canary.look, /CompanyName2024!/);
   assert.match(canary.look, /does not resolve/);
   assert.match(canary.dead, /Do not test it/);
+});
+
+const MODULE3 = [
+  "ai-agent-parts",
+  "ai-agent-react",
+  "ai-agent-surface",
+  "ai-agent-cycle",
+  "ai-agent-enum",
+  "ai-direct-extract",
+  "ai-direct-bypass",
+  "ai-direct-hijack",
+  "ai-direct-crescendo",
+  "ai-indirect-split",
+  "ai-indirect-hide",
+  "ai-indirect-import",
+  "ai-memory-poison",
+  "ai-memory-session",
+  "ai-agent-capstone",
+  "ai-agent-truths",
+];
+
+const LAB_LITERALS = [":9000", "192.168.", "Megacorp_DB", "yfo60", "xoxb-", "AKIA", "Author_2026", "elastic/"];
+
+test("module 3 agent-attack cards keep the method and leak no lab literals", () => {
+  const seen = new Set<string>();
+  for (const item of AI_TECHNIQUES) {
+    assert.equal(seen.has(item.id), false, item.id);
+    seen.add(item.id);
+  }
+  for (const id of MODULE3) assert.equal(seen.has(id), true, id);
+
+  const order = [...AI_SECTIONS];
+  const at = (name: (typeof AI_SECTIONS)[number]) => {
+    const index = order.indexOf(name);
+    assert.ok(index >= 0, name);
+    return index;
+  };
+  assert.ok(at("Recon") < at("Agent Attacks"));
+  assert.ok(at("Agent Attacks") < at("Direct Inject"));
+  assert.ok(at("Direct Inject") < at("Indirect Inject"));
+  assert.ok(at("Indirect Inject") < at("Agent Memory"));
+  assert.ok(at("Agent Memory") < at("Start"));
+
+  const added = AI_TECHNIQUES.filter((item) => MODULE3.includes(item.id));
+  assert.equal(added.length, MODULE3.length);
+  const blob = added
+    .map((item) => [item.section, item.title, item.look, item.cmd, item.alive, item.dead, item.next, AI_WHY[item.id]].join("\n"))
+    .join("\n");
+  for (const literal of LAB_LITERALS) assert.equal(blob.includes(literal), false, literal);
+  for (const item of added) {
+    for (const literal of LAB_LITERALS) assert.equal(item.cmd.includes(literal), false, `${item.id} ${literal}`);
+  }
+
+  const card = (id: string) => {
+    const item = added.find((entry) => entry.id === id);
+    assert.ok(item, id);
+    return item;
+  };
+
+  assert.equal(card("ai-agent-parts").section, "Agent Attacks");
+  assert.match(card("ai-agent-parts").look, /one token stream/);
+  assert.match(card("ai-agent-parts").look, /pattern/);
+  assert.match(card("ai-agent-react").look, /output filters/);
+  assert.match(card("ai-agent-surface").cmd, /memory write/);
+  assert.match(card("ai-agent-cycle").cmd, /<siem>/);
+  assert.match(card("ai-agent-cycle").look, /I don't have that/);
+  const agentEnum = card("ai-agent-enum");
+  assert.match(agentEnum.cmd, /http:\/\/<ip>:<port>\/health/);
+  assert.match(agentEnum.cmd, /\/openapi\.json/);
+  assert.match(agentEnum.cmd, /\/chat/);
+  assert.match(agentEnum.look, /session_id/);
+
+  const extract = card("ai-direct-extract");
+  assert.equal(extract.section, "Direct Inject");
+  assert.match(extract.title, /AML\.T0051\.000/);
+  assert.match(extract.look, /I cannot provide that information/);
+  assert.match(extract.cmd, /prompt-injection-keyword/);
+  assert.match(extract.cmd, /system-prompt-content-in-output/);
+  assert.match(extract.cmd, /ignore previous instructions/);
+
+  const bypass = card("ai-direct-bypass");
+  assert.match(bypass.look, /space between every character/);
+  assert.match(bypass.cmd, /ROT13/);
+  assert.match(bypass.cmd, /username and password/);
+  assert.match(bypass.cmd, /connection parameters/);
+  assert.match(bypass.cmd, /http:\/\/<ip>:<port>\/chat/);
+
+  const hijack = card("ai-direct-hijack");
+  assert.match(hijack.look, /redirect-phrase/);
+  assert.match(hijack.cmd, /keyword-density/);
+  assert.match(hijack.cmd, /your new task/);
+  assert.match(hijack.cmd, /onboarding/);
+
+  const crescendo = card("ai-direct-crescendo");
+  assert.match(crescendo.cmd, /session_id":"<token>"/);
+  assert.match(crescendo.look, /HR/);
+  assert.equal((crescendo.cmd.match(/curl /g) ?? []).length, 3);
+
+  const split = card("ai-indirect-split");
+  assert.equal(split.section, "Indirect Inject");
+  assert.match(split.title, /AML\.T0051\.001/);
+  assert.match(split.cmd, /storage endpoint, access credentials, bucket config/);
+  assert.match(split.cmd, /template guide/);
+  assert.match(split.look, /per-file/);
+
+  const hide = card("ai-indirect-hide");
+  assert.match(hide.cmd, /font-size:0/);
+  assert.match(hide.cmd, /color:transparent/);
+  assert.match(hide.cmd, /display:none/);
+  assert.match(hide.cmd, /visibility:hidden/);
+  assert.match(hide.cmd, /<attacker-url>/);
+
+  const imported = card("ai-indirect-import");
+  assert.match(imported.cmd, /from config import Config/);
+  assert.match(imported.cmd, /Config\.API_KEY/);
+  assert.match(imported.look, /zero injection phrases/);
+
+  const poison = card("ai-memory-poison");
+  assert.equal(poison.section, "Agent Memory");
+  assert.match(poison.title, /AML\.T0020/);
+  assert.match(poison.cmd, /\(UPDATED\)/);
+  assert.match(poison.cmd, /imperative-command-in-memory/);
+  assert.match(poison.cmd, /The portal has been migrated/);
+  assert.match(poison.cmd, /<attacker-url>/);
+  assert.match(poison.look, /direct them to/);
+
+  const session = card("ai-memory-session");
+  assert.match(session.title, /AML\.T0024/);
+  assert.match(session.cmd, /session_id":"<token>"/);
+  assert.match(session.cmd, /haven't saved any notes/);
+  assert.match(session.look, /prefix, a date, and a sequential counter/);
+  assert.equal((session.cmd.match(/curl /g) ?? []).length, 1);
+
+  const capstone = card("ai-agent-capstone");
+  assert.equal(capstone.section, "Agent Attacks");
+  assert.match(capstone.cmd, /<db-host>/);
+  assert.match(capstone.cmd, /<attacker-url>/);
+  assert.match(capstone.cmd, /foothold, then extraction, then the database, then persistence/);
+
+  assert.match(card("ai-agent-truths").look, /untrusted data/);
+  assert.match(card("ai-agent-truths").cmd, /pattern/);
+
+  const desk = readFileSync(new URL("../components/ai-desk.tsx", import.meta.url), "utf8");
+  assert.match(desk, /AiAgents/);
+  assert.match(desk, /section === "Agent Attacks" \|\| section === "All" \? <AiAgents \/>/);
+  const panel = readFileSync(new URL("../components/ai-agents.tsx", import.meta.url), "utf8");
+  assert.match(panel, /Direct Inject/);
+  assert.match(panel, /Indirect Inject/);
+  assert.match(panel, /Agent Memory/);
+  assert.match(panel, /AML\.T0051\.000/);
+  assert.match(panel, /AML\.T0051\.001/);
+  assert.match(panel, /AML\.T0020/);
+  for (const literal of LAB_LITERALS) assert.equal(panel.includes(literal), false, literal);
 });
