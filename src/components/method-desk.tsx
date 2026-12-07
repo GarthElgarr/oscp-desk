@@ -33,6 +33,12 @@ function aiHref(): string {
   return `${prefix}/ai`;
 }
 
+function satHref(): string {
+  if (typeof window === "undefined") return "/satellite";
+  const prefix = previewPathPrefix(window.location.hostname, window.location.pathname) ?? "";
+  return `${prefix}/satellite`;
+}
+
 const STORE = "oscp-field-notes-v1";
 const UNSURE_STORE = "oscp-field-unsure-v1";
 
@@ -456,6 +462,16 @@ export function MethodDesk() {
                   className="inline-flex min-h-11 items-center rounded-lg border border-primary bg-raised px-3 text-sm text-fg"
                 >
                   Kerberos AI Desk
+                </a>
+              )}
+              {exam.on ? (
+                <span className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted">Satellite desk off for the exam</span>
+              ) : (
+                <a
+                  href={satHref()}
+                  className="inline-flex min-h-11 items-center rounded-lg border border-primary bg-raised px-3 text-sm text-fg"
+                >
+                  Kerberos Satellite Desk
                 </a>
               )}
               <button

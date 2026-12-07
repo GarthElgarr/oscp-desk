@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AiRouteImport } from './routes/ai'
+import { Route as SatelliteRouteImport } from './routes/satellite'
 import { Route as ApiAdRouteImport } from './routes/api/ad'
 import { Route as ApiExamRouteImport } from './routes/api/exam'
 import { Route as ApiHydraRouteImport } from './routes/api/hydra'
@@ -37,6 +38,11 @@ const IndexRoute = IndexRouteImport.update({
 const AiRoute = AiRouteImport.update({
   id: '/ai',
   path: '/ai',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SatelliteRoute = SatelliteRouteImport.update({
+  id: '/satellite',
+  path: '/satellite',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiAdRoute = ApiAdRouteImport.update({
@@ -128,6 +134,7 @@ const RevshellsRawSplatRoute = RevshellsRawSplatRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/ai': typeof AiRoute
+  '/satellite': typeof SatelliteRoute
   '/api/ad': typeof ApiAdRoute
   '/api/exam': typeof ApiExamRoute
   '/api/hydra': typeof ApiHydraRoute
@@ -149,6 +156,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/ai': typeof AiRoute
+  '/satellite': typeof SatelliteRoute
   '/api/ad': typeof ApiAdRoute
   '/api/exam': typeof ApiExamRoute
   '/api/hydra': typeof ApiHydraRoute
@@ -171,6 +179,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/ai': typeof AiRoute
+  '/satellite': typeof SatelliteRoute
   '/api/ad': typeof ApiAdRoute
   '/api/exam': typeof ApiExamRoute
   '/api/hydra': typeof ApiHydraRoute
@@ -194,6 +203,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/ai'
+    | '/satellite'
     | '/api/ad'
     | '/api/exam'
     | '/api/hydra'
@@ -215,6 +225,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/ai'
+    | '/satellite'
     | '/api/ad'
     | '/api/exam'
     | '/api/hydra'
@@ -236,6 +247,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/ai'
+    | '/satellite'
     | '/api/ad'
     | '/api/exam'
     | '/api/hydra'
@@ -258,6 +270,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AiRoute: typeof AiRoute
+  SatelliteRoute: typeof SatelliteRoute
   ApiAdRoute: typeof ApiAdRoute
   ApiExamRoute: typeof ApiExamRoute
   ApiHydraRoute: typeof ApiHydraRoute
@@ -291,6 +304,13 @@ declare module '@tanstack/react-router' {
       path: '/ai'
       fullPath: '/ai'
       preLoaderRoute: typeof AiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/satellite': {
+      id: '/satellite'
+      path: '/satellite'
+      fullPath: '/satellite'
+      preLoaderRoute: typeof SatelliteRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/ad': {
@@ -418,6 +438,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AiRoute: AiRoute,
+  SatelliteRoute: SatelliteRoute,
   ApiAdRoute: ApiAdRoute,
   ApiExamRoute: ApiExamRoute,
   ApiHydraRoute: ApiHydraRoute,
