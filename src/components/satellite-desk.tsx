@@ -11,6 +11,8 @@ import { SatStack } from "@/components/sat-stack";
 import { SatFlying } from "@/components/sat-flying";
 import { SatThreat } from "@/components/sat-threat";
 import { SatIocs } from "@/components/sat-iocs";
+import { SatIntercept } from "@/components/sat-intercept";
+import { SatCloak } from "@/components/sat-cloak";
 import { previewPathPrefix } from "@/lib/preview-path-prefix";
 import { getExam, getExamServer, subscribeExam } from "@/lib/exam-lock";
 
@@ -253,6 +255,8 @@ export function SatelliteDesk() {
             {section === "Flying" || section === "All" ? <SatFlying /> : null}
             {section === "Tasking" || section === "All" ? <SatThreat /> : null}
             {section === "IOCs" || section === "All" ? <SatIocs /> : null}
+            {section === "Command Interception" || section === "All" ? <SatIntercept /> : null}
+            {section === "Cloaking Device" || section === "All" ? <SatCloak /> : null}
             {visible.map((item) => (
               <SatCard
                 key={item.id}

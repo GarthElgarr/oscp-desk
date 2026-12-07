@@ -209,4 +209,24 @@ export const SAT_WHY: Record<string, string> = {
   "sat-gs-scrub": `The backtick in the Ruby line is how Ruby runs a shell command and prints it. printenv dumps the environment. grep keeps the lines that mention a password. On an unmodified start, run_script.rb has already removed the sensitive variables, so the dump misses them. You delete the scrub itself, not a line number copied from a blog. Versions move those lines. The reboot matters because the process has to start again from the file you edited. OPENC3_ROOT_PASSWORD is the name you expect to see. The value is a secret. It stays in the environment, not in your notes.`,
 
   "sat-gs-scan": `nmap -Pn does not wait for a ping, which a ground host may ignore. --top-ports=100 limits you to common ports. -sV reads versions. -sT completes the TCP handshake instead of sending raw packets. <groundstation-host> is the name you were given for this station. The interesting line is any open port that is not the OpenC3 page. That service is examined on the Security desk, with that service's own card. A scan of some other address is out of scope. If the vehicle is not back in SUNSAFE, do that before you leave the console.`,
+
+  "sat-int-root": `OPENC3_ROOT_PASSWORD is a name, not a value you paste into the desk. The SSH line uses <groundstation-host>, the same host you scanned. whoami and id are the alive check. MITRE T1078 is the reuse of that account. A failed login means the scrub reboot did not leave the variable, not that a different secret exists. Option B skips the typing. Option A teaches the cleanup.`,
+
+  "sat-int-iptables": `OUTPUT and PREROUTING both matter. One catches packets this host originates. The other catches packets routed through it. UDP and <cmd-port> are required because the command path is not TCP. <sat-ip> is where OpenC3 thinks it is sending. <attacker-ip> is where Holodeck will listen. MITRE T0830 is the position you just created. A missing rule is a silent drop.`,
+
+  "sat-int-listen": `The Interceptor toggle and the ss listen are the same fact from two angles. Holodeck must own UDP <cmd-port> or the DNAT has nowhere useful to go. Connection errors in OpenC3 while the redirect is up are expected noise. An empty ss result means you armed the wrong tab or the wrong host.`,
+
+  "sat-int-edit": `OpenC3 logs the send before Holodeck edits the bytes. That gap is T1562.003. REACTION_WHEEL and RW_SET_TORQUE_CC are the demo because 42 will show a wheel move. SPARTA IA-0007.02, EX-0012.08, and EXF-0003.01 name the valid-GS command, the ADCS change, and the uplink intercept. Proof is disagreement between the OpenC3 log and the vehicle.`,
+
+  "sat-int-cleanup": `Minus D deletes the same rules plus A created. UnhackGroundstation is the lab's button for the same cleanup. MITRE T1070 is removing your own indicator on the host. A ground station that still only talks through Holodeck is not cleaned up. Confirm with a send that never appears in the interceptor.`,
+
+  "sat-cloak-goal": `Downlink is telemetry. Uplink was the previous section. DE-0002 and EXF-0003.02 are the SPARTA names for deceiving or stealing that downlink. T0830 is still the MITRE position. The cloak records truth, then lies with a loop. OpenC3 counting packets is not the same as OpenC3 seeing the live vehicle.`,
+
+  "sat-cloak-toggle": `Arm the cloak before you redirect. Holodeck needs to be ready when the first telemetry arrives. The loop is built from about a hundred real packets, then replayed with a source address OpenC3 already trusts. A cloak toggled after a blind redirect loses packets into nowhere.`,
+
+  "sat-cloak-redirect": `TO_DEBUG_ENABLE_OUTPUT_CC is the same TO packet as the Flying telemetry card. DEST_IP becomes <attacker-ip> so Holodeck is the listener. Real networks would ARP-poison or IPTables-route instead of asking the vehicle. Wrong DEST_IP with the cloak off is a mute, not a cloak.`,
+
+  "sat-cloak-loop": `Climbing OpenC3 counters during replay are the lie working. 42 is the truth. Command through Holodeck, not through OpenC3, or you will update both the log and the loop story. IA-0007.02 is commanding while the ground picture still looks valid. Watch both screens or you will believe yourself.`,
+
+  "sat-cloak-cleanup": `<groundstation-ip> is the real destination. The same TO packet restores it. Turn the cloak off. OpenC3 must match 42 again. Leaving DEST_IP on the attacker address is a downlink outage after you leave. SUNSAFE is the safe parking mode before you stop.`,
 };

@@ -40,6 +40,16 @@ const ORDER = [
   "sat-gs-cve",
   "sat-gs-scrub",
   "sat-gs-scan",
+  "sat-int-root",
+  "sat-int-iptables",
+  "sat-int-listen",
+  "sat-int-edit",
+  "sat-int-cleanup",
+  "sat-cloak-goal",
+  "sat-cloak-toggle",
+  "sat-cloak-redirect",
+  "sat-cloak-loop",
+  "sat-cloak-cleanup",
 ] as const;
 
 const SECTION_OF: Record<(typeof ORDER)[number], (typeof SAT_SECTIONS)[number]> = {
@@ -76,16 +86,31 @@ const SECTION_OF: Record<(typeof ORDER)[number], (typeof SAT_SECTIONS)[number]> 
   "sat-gs-cve": "Hacking GS",
   "sat-gs-scrub": "Hacking GS",
   "sat-gs-scan": "Hacking GS",
+  "sat-int-root": "Command Interception",
+  "sat-int-iptables": "Command Interception",
+  "sat-int-listen": "Command Interception",
+  "sat-int-edit": "Command Interception",
+  "sat-int-cleanup": "Command Interception",
+  "sat-cloak-goal": "Cloaking Device",
+  "sat-cloak-toggle": "Cloaking Device",
+  "sat-cloak-redirect": "Cloaking Device",
+  "sat-cloak-loop": "Cloaking Device",
+  "sat-cloak-cleanup": "Cloaking Device",
 };
 
 const LEAKS = [
   "10.10.20.10",
+  "10.10.10.10",
+  "10.10.20.20",
   "cosmos.groundstation.earth",
   "192.168.",
   "holodeck_commands.zip",
   "OPENC3_ROOT_PASSWORD=",
   "127.0.0.1",
   "localhost:",
+  ":5012",
+  "MoonLighter",
+  "R6dduYerdbMhYvge_FXVo_4yWx2vYyMaNiEW",
 ];
 
 function card(id: (typeof ORDER)[number]) {
@@ -97,7 +122,7 @@ function card(id: (typeof ORDER)[number]) {
 test("satellite sections are present and in order", () => {
   assert.deepEqual(
     [...SAT_SECTIONS],
-    ["Stack", "Flying", "Tasking", "Rogue GS", "IOCs", "Hacking GS"],
+    ["Stack", "Flying", "Tasking", "Rogue GS", "IOCs", "Hacking GS", "Command Interception", "Cloaking Device"],
   );
   assert.deepEqual(
     SAT_TECHNIQUES.map((item) => item.id),
@@ -224,6 +249,50 @@ test("satellite cards keep the method and leak no lab literals", () => {
   const scan = card("sat-gs-scan");
   assert.match(scan.cmd, /nmap -Pn --top-ports=100 -sV -sT <groundstation-host>/);
 
+  const intRoot = card("sat-int-root");
+  assert.match(intRoot.cmd, /ssh root@<groundstation-host>/);
+  assert.match(intRoot.cmd, /OPENC3_ROOT_PASSWORD/);
+  assert.match(intRoot.look, /T1078/);
+
+  const intTables = card("sat-int-iptables");
+  assert.match(intTables.cmd, /iptables -t nat -A OUTPUT/);
+  assert.match(intTables.cmd, /iptables -t nat -A PREROUTING/);
+  assert.match(intTables.cmd, /<sat-ip>/);
+  assert.match(intTables.cmd, /<attacker-ip>/);
+  assert.match(intTables.cmd, /<cmd-port>/);
+  assert.match(intTables.look, /T0830/);
+
+  const intListen = card("sat-int-listen");
+  assert.match(intListen.cmd, /ss -unl \| grep <cmd-port>/);
+
+  const intEdit = card("sat-int-edit");
+  assert.match(intEdit.cmd, /REACTION_WHEEL/);
+  assert.match(intEdit.cmd, /RW_SET_TORQUE_CC/);
+  assert.match(intEdit.look, /T1562\.003/);
+  assert.match(intEdit.look, /IA-0007\.02/);
+
+  const intCleanup = card("sat-int-cleanup");
+  assert.match(intCleanup.cmd, /iptables -t nat -D OUTPUT/);
+  assert.match(intCleanup.look, /T1070/);
+
+  const cloakGoal = card("sat-cloak-goal");
+  assert.match(cloakGoal.look, /DE-0002/);
+  assert.match(cloakGoal.look, /EXF-0003\.02/);
+
+  const cloakToggle = card("sat-cloak-toggle");
+  assert.match(cloakToggle.cmd, /Cloaking Device/);
+
+  const cloakRedirect = card("sat-cloak-redirect");
+  assert.match(cloakRedirect.cmd, /TO_DEBUG_ENABLE_OUTPUT_CC/);
+  assert.match(cloakRedirect.cmd, /<attacker-ip>/);
+
+  const cloakLoop = card("sat-cloak-loop");
+  assert.match(cloakLoop.look, /IA-0007\.02/);
+
+  const cloakCleanup = card("sat-cloak-cleanup");
+  assert.match(cloakCleanup.cmd, /<groundstation-ip>/);
+  assert.match(cloakCleanup.cmd, /TO_DEBUG_ENABLE_OUTPUT_CC/);
+
   const parts = [
     ...SAT_TECHNIQUES.map((item) =>
       [
@@ -242,6 +311,8 @@ test("satellite cards keep the method and leak no lab literals", () => {
     readFileSync(new URL("../components/sat-flying.tsx", import.meta.url), "utf8"),
     readFileSync(new URL("../components/sat-threat.tsx", import.meta.url), "utf8"),
     readFileSync(new URL("../components/sat-iocs.tsx", import.meta.url), "utf8"),
+    readFileSync(new URL("../components/sat-intercept.tsx", import.meta.url), "utf8"),
+    readFileSync(new URL("../components/sat-cloak.tsx", import.meta.url), "utf8"),
   ];
   const blob = parts.join("\n");
   for (const literal of LEAKS) assert.equal(blob.includes(literal), false, literal);
@@ -252,10 +323,14 @@ test("satellite cards keep the method and leak no lab literals", () => {
   assert.match(desk, /SatFlying/);
   assert.match(desk, /SatThreat/);
   assert.match(desk, /SatIocs/);
+  assert.match(desk, /SatIntercept/);
+  assert.match(desk, /SatCloak/);
   assert.match(desk, /section === "Stack" \|\| section === "All" \? <SatStack \/>/);
   assert.match(desk, /section === "Flying" \|\| section === "All" \? <SatFlying \/>/);
   assert.match(desk, /section === "Tasking" \|\| section === "All" \? <SatThreat \/>/);
   assert.match(desk, /section === "IOCs" \|\| section === "All" \? <SatIocs \/>/);
+  assert.match(desk, /section === "Command Interception" \|\| section === "All" \? <SatIntercept \/>/);
+  assert.match(desk, /section === "Cloaking Device" \|\| section === "All" \? <SatCloak \/>/);
   assert.match(desk, /WHAT IT DOES/);
   assert.match(desk, /PURSUE/);
   assert.match(desk, /STOP/);
@@ -270,6 +345,16 @@ test("satellite cards keep the method and leak no lab literals", () => {
   assert.match(threat, /Rogue ground station/);
   assert.match(threat, /CVE-2025-28381/);
   assert.match(threat, /OPENC3_ROOT_PASSWORD/);
+
+  const intercept = readFileSync(new URL("../components/sat-intercept.tsx", import.meta.url), "utf8");
+  assert.match(intercept, /IPTables redirect/);
+  assert.match(intercept, /Holodeck interceptor/);
+  assert.match(intercept, /T1562\.003/);
+
+  const cloak = readFileSync(new URL("../components/sat-cloak.tsx", import.meta.url), "utf8");
+  assert.match(cloak, /Cloaking device/);
+  assert.match(cloak, /DE-0002/);
+  assert.match(cloak, /TO_DEBUG_ENABLE_OUTPUT_CC/);
 
   const home = readFileSync(new URL("../components/method-desk.tsx", import.meta.url), "utf8");
   assert.match(home, /function satHref\(\)/);
