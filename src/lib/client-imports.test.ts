@@ -4,7 +4,7 @@ import path from "node:path";
 import test from "node:test";
 
 const ROOT = path.resolve("src");
-const STARTS = ["routes/index.tsx", "routes/ai.tsx", "routes/__root.tsx"];
+const STARTS = ["routes/index.tsx", "routes/ai.tsx", "routes/satellite.tsx", "routes/__root.tsx"];
 const NODE_SPEC = /(?:from|import)\s*\(?\s*["'](node:|fs|path|child_process|os|crypto)["']/;
 
 function resolveSpec(fromFile: string, spec: string): string | null {
