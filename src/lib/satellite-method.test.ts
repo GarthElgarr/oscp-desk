@@ -108,7 +108,7 @@ const LEAKS = [
   "OPENC3_ROOT_PASSWORD=",
   "127.0.0.1",
   "localhost:",
-  ":5012",
+  "5012",
   "MoonLighter",
   "R6dduYerdbMhYvge_FXVo_4yWx2vYyMaNiEW",
 ];
