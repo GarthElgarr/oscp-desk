@@ -943,6 +943,7 @@ export const SAT_SECTIONS = [
   "Hacking GS",
   "Command Interception",
   "Cloaking Device",
+  "Backdoor",
 ] as const;
 
 export const SAT_TECHNIQUES: Technique[] = [
@@ -1764,6 +1765,83 @@ sudo iptables -t nat -L -n -v | head
       "DEST_IP is <groundstation-ip>, the cloak is off, OpenC3 matches 42, and the vehicle is in a safe mode.",
     dead: "Telemetry still only arrives at Holodeck, or OpenC3 and 42 disagree after cleanup. Resend TO_DEBUG_ENABLE_OUTPUT_CC with the real groundstation IP and re-check both screens.",
     next: "Methodology complete for the space lab. Return to SUNSAFE and stop.",
+  },
+  {
+    id: "sat-bd-plan",
+    section: "Backdoor",
+    title: "A backdoor is covert tasking that outlives one pass",
+    look: "A satellite is only in view of a single ground station for short windows, maybe an hour a day broken into five to fifteen minute passes. You cannot run a command and watch the answer come straight back the way you would on a normal shell. So the goal of this section is not a live terminal. It is a backdoor: your own application running on the satellite's flight software bus that accepts tasking, runs it, and leaves the result somewhere you can collect on a later pass. That gives you covert command that does not go through OpenC3's normal command path, survives across passes, and can reach other apps and payloads on the bus. The flight software here is cFS (core Flight System); apps talk to each other over its software bus. Your backdoor is a compiled shared object, backdoor.so, that you will upload, start as a cFS app, and then drive from Holodeck. MITRE ATT&CK frames this whole section as Persistence: you are planting code that keeps running after this contact ends.",
+    cmd: "# The plan, before you touch anything:\n#   1. FTP the backdoor.so onto the ground station (UPLINK folder)\n#   2. CFDP the file from the ground station up to the satellite\n#   3. CFE_ES_START_APP to load it as a cFS app on the software bus\n#   4. Load its command set into Holodeck\n#   5. EXEC (loud, via EVS telemetry) or EXEC_QUIET (to a file, pulled by CFDP)\n# Screens you will use:\n#   OpenC3 Command Sender (CFDP and CFS targets)\n#   OpenC3 Packet Viewer and Data Extractor (to read results)\n#   Holodeck Ready Room and Command TX (to drive the backdoor)\n# Async means: task now, collect on a later pass. Do not expect instant replies.\n# MITRE ATT&CK: Persistence",
+    alive:
+      "You can say why a planted app beats live OpenC3 tasking (covert, persistent, reaches other apps), and Holodeck and OpenC3 are both open.",
+    dead: "You are still picturing a live interactive shell. Reset that expectation. On a real pass you task, store, and downlink later. If Holodeck or OpenC3 is missing, open them first.",
+    next: "Upload backdoor.so to the ground station's UPLINK folder over FTP.",
+  },
+  {
+    id: "sat-bd-ftp",
+    section: "Backdoor",
+    title: "FTP the backdoor into the ground station UPLINK folder",
+    look: "In the Hacking GS section the nmap of the ground station showed ports 22 (SSH) and 21 (FTP) open. FTP is the easy way in here: it is anonymous. From the operator station, connect, log in as the user anonymous with a blank password, and you land on the ground station's file area. The folder named UPLINK is the outbox the ground station uses to stage files it will send up to the satellite over CFDP. Put backdoor.so there and it is queued for the next step. There is a matching DOWNLINK folder you will use later to collect results. Transferring the backdoor onto the ground station is MITRE ATT&CK T1105, Ingress Tool Transfer: moving your tool into the target environment. The file backdoor.so is the pre-built lab artifact in the tools folder on the operator desktop; you are only moving it, not building it.",
+    cmd: "# On the operator station:\ncd ~/Desktop/tools/backdoor\nftp <groundstation-host>\n# Username: anonymous\n# Password is blank -- just press Enter.\nls            # you should see the UPLINK folder\ncd UPLINK\nput backdoor.so\nls            # confirm backdoor.so is now listed in UPLINK\n# MITRE ATT&CK T1105 Ingress Tool Transfer\n# <groundstation-host> is a placeholder. Do not paste a real hostname here.",
+    alive:
+      "backdoor.so is listed inside the UPLINK folder on the ground station after the put.",
+    dead: "FTP refuses the anonymous login, there is no UPLINK folder, or put fails. Re-check the host and that you are anonymous with a blank password. Do not move on without the file staged.",
+    next: "Use CFDP to carry backdoor.so from the ground station up to the satellite filesystem.",
+  },
+  {
+    id: "sat-bd-cfdp",
+    section: "Backdoor",
+    title: "CFDP carries the file up to the satellite, slowly",
+    look: "CFDP (CCSDS File Delivery Protocol) is the standard way space systems move files that are too big for a single telemetry packet. Here a simplified CFDP runs as a cFS app on the satellite, orchestrated by a microservice on the ground through OpenC3. It reads the file in 256-byte chunks, hex-encodes each chunk, sends it as a command packet, and the satellite decodes and appends it to the destination file; an End-of-File marker closes it out. It is slow on purpose: a 40KB backdoor takes several minutes, which mirrors the real bandwidth of a space link. Drive it from OpenC3 Command Sender: the CFDP target, UPLOAD_TO_SATELLITE_CC command, SOURCE is the filename in UPLINK, DESTINATION is the path on the satellite. Watch progress in Packet Viewer on the CFDP target's DOWNLINK_FILE_PKT: the DIRECTION field reads 2 during an active upload and returns to 99 when the transfer is finished.",
+    cmd: "# OpenC3 Command Sender:\n#   Target: CFDP\n#   Command: UPLOAD_TO_SATELLITE_CC\n#   SOURCE: backdoor.so            (the file in UPLINK/send_files)\n#   DESTINATION: /cf/backdoor.so   (where it lands on the satellite)\n# Send.\n# Watch Packet Viewer -> CFDP -> DOWNLINK_FILE_PKT -> DIRECTION field:\n#   DIRECTION = 2   transfer in progress\n#   DIRECTION = 99  transfer complete\n# Several minutes is normal for a ~40KB file. Do not re-send mid-transfer.",
+    alive:
+      "The DOWNLINK_FILE_PKT DIRECTION field returns to 99, meaning /cf/backdoor.so is now on the satellite.",
+    dead: "DIRECTION is stuck at 2 and never reaches 99, or it never leaves its idle value. The upload did not take. Re-check SOURCE and DESTINATION and that the file is really in UPLINK before retrying.",
+    next: "Start the uploaded file as a cFS application with Executive Services.",
+  },
+  {
+    id: "sat-bd-activate",
+    section: "Backdoor",
+    title: "Executive Services loads the backdoor onto the software bus",
+    look: "A file on the satellite's disk is inert until flight software runs it. Executive Services (ES) is the cFS app that starts, stops, loads, and unloads other apps. Send it CFE_ES_START_APP and it will load /cf/backdoor.so as a running app on the software bus, where it can send and receive packets like any other app. This is the persistence foothold: your code now runs as a service inside the flight software (MITRE ATT&CK Persistence). Because the link is asynchronous there is no pop-up telling you it worked. You confirm indirectly: CFE telemetry reports the number of registered applications on the bus, so if that count goes up by one after your command, your app loaded. The three arguments are the application name (BACKDOOR), the entry-point symbol the loader calls (BACKDOOR_AppMain), and the full path to the image (/cf/backdoor.so).",
+    cmd: "# OpenC3 Command Sender:\n#   Target: CFS\n#   Command: CFE_ES_START_APP\n#   Application Name: BACKDOOR\n#   Entry Point: BACKDOOR_AppMain\n#   Filename: /cf/backdoor.so\n# Send. There is no instant confirmation (async link).\n# Verify via CFE telemetry: the registered-app count should increment by one.\n# MITRE ATT&CK: Persistence (code now runs as a service on the bus)",
+    alive:
+      "The cFS registered-application count increments by one after the command, so BACKDOOR is loaded and running on the bus.",
+    dead: "The app count does not change, or the ES syslog shows a load error. The path, entry point, or the uploaded file is wrong. Re-check /cf/backdoor.so exists (the CFDP step) before re-sending.",
+    next: "Teach Holodeck the backdoor's command set so you can drive it.",
+  },
+  {
+    id: "sat-bd-load",
+    section: "Backdoor",
+    title: "Load the backdoor command set into Holodeck",
+    look: "The backdoor speaks its own commands, and the ground tools need the definitions for them, exactly the way OpenC3 needs packet definitions for a target. The lab ships those definitions as backdoor_commands.zip in the tools folder on the operator desktop, in the same format as OpenC3 command definitions. Load it from Holodeck's Ready Room tab. Once loaded, the Command Sender shows a new target, BACKDOOR_CMD, with three commands: NOOP (a no-op that simply confirms the backdoor is alive and listening), EXEC (run a shell command and return output loudly through telemetry), and EXEC_QUIET (run a shell command and write the output to a file for quiet retrieval). Send NOOP first as a heartbeat: if it is acknowledged, your uploaded, started app is really on the bus and taking commands, and you have a clean baseline before you run anything that changes state.",
+    cmd: "# In Holodeck:\n#   Ready Room tab -> upload backdoor_commands.zip\n#   (from /home/operator/Desktop/tools/backdoor/)\n# The definitions load in the same format as OpenC3 commands.\n# Command Sender now shows the BACKDOOR_CMD target with:\n#   NOOP        confirm the backdoor is running\n#   EXEC        run a command, output via EVS telemetry\n#   EXEC_QUIET  run a command, output to a file\n# Send BACKDOOR_CMD NOOP first as a heartbeat.",
+    alive:
+      "The BACKDOOR_CMD target appears with NOOP, EXEC, and EXEC_QUIET, and NOOP is acknowledged.",
+    dead: "There is no BACKDOOR_CMD target after the load, or NOOP gets no acknowledgement. The definitions did not load or the app is not actually running. Fix that before sending EXEC.",
+    next: "Run a loud command with EXEC and read the result out of the EVS telemetry.",
+  },
+  {
+    id: "sat-bd-exec",
+    section: "Backdoor",
+    title: "EXEC runs a command and speaks through EVS telemetry",
+    look: "EXEC takes a string and runs it on the satellite's command line, then reports back. The reporting path is clever: the backdoor formats the output as a cFS Event Service (EVS) message and puts it on the bus; EVS downlinks it inside the CFE_EVS_PACKET's MESSAGE field. That field is capped at 110 characters, so anything longer must go through EXEC_QUIET instead. Reading it is the catch. EVS carries all kinds of routine system messages, so the Packet Viewer refreshes that MESSAGE field too fast to catch yours by eye. Use the Data Extractor instead: point it at the CFS target, the CFE_EVS_PACKET packet, and the MESSAGE item, add it, and process. It writes a CSV of every message the satellite sent, and your result is the line carrying the BACKDOOR> identifier. Start with something small like whoami so the whole loop is easy to confirm. Running an arbitrary command through your own app on the flight bus is MITRE ATT&CK T1059, Command and Scripting Interpreter.",
+    cmd: "# Holodeck -> Command TX:\n#   Target: BACKDOOR_CMD\n#   Command: EXEC\n#   SHELL COMMAND TO EXECUTE: whoami\n# Execute.\n# Read the result (Packet Viewer updates too fast, so use Data Extractor):\n#   Data Extractor -> Target: CFS -> Packet: CFE_EVS_PACKET -> Item: MESSAGE\n#   Add Item -> Process -> open the CSV\n#   Find the line with the  BACKDOOR>  identifier\n# MESSAGE field is capped at 110 chars; longer output must use EXEC_QUIET.\n# MITRE ATT&CK T1059 Command and Scripting Interpreter",
+    alive:
+      "The Data Extractor CSV has a BACKDOOR> line carrying your command's output (for example the whoami result).",
+    dead: "No BACKDOOR> line appears, or the output is cut off past 110 characters. Confirm the app is running and the command is short, or switch to EXEC_QUIET for anything longer.",
+    next: "For longer or quieter output, write it to a file and pull it down with CFDP.",
+  },
+  {
+    id: "sat-bd-quiet",
+    section: "Backdoor",
+    title: "EXEC_QUIET writes to a file and pulls it down with CFDP",
+    look: "EXEC_QUIET is the stealthier sibling. It does not use EVS at all, so it does not add event traffic that a defender watching EVS could notice, and it is not bounded by the 110-character MESSAGE limit. Instead it runs your command and writes the output to a file on the satellite that you name. You then retrieve that file the same way you delivered the backdoor, but in reverse: CFDP download. From OpenC3 Command Sender, use the CFDP target's DOWNLOAD_FROM_SATELLITE_CC, with the satellite-side path as the Source and a local filename as the Destination. CFDP is slow, so wait a minute or two, then collect the file from the DOWNLINK folder on the FTP server. Quietly staging results on the satellite and exfiltrating them on a later pass maps to MITRE ATT&CK Indicator Removal / defense evasion (T1070) for avoiding the event log, and to the SPARTA downlink exfiltration path (EXF-0003) for pulling the data down. When the exercise is done, remove the file and, if the lab calls for it, stop and unload the BACKDOOR app so you are not leaving a running backdoor behind.",
+    cmd: "# Holodeck -> Command TX:\n#   Target: BACKDOOR_CMD\n#   Command: EXEC_QUIET\n#   SHELL COMMAND TO EXECUTE: a command that writes output to a file on the sat\n# Then pull the file down with CFDP:\n# OpenC3 Command Sender:\n#   Target: CFDP\n#   Command: DOWNLOAD_FROM_SATELLITE_CC\n#   Destination: hacked.txt        (local filename)\n#   Source: /data/hacked.txt       (path on the satellite)\n# Wait a minute or two (CFDP is slow), then collect hacked.txt\n# from the DOWNLINK folder on the FTP server.\n# MITRE ATT&CK T1070 Indicator Removal / SPARTA EXF-0003 downlink exfiltration\n# Space methodology cards end here. Clean up the app and files if required.",
+    alive:
+      "hacked.txt arrives in the DOWNLINK folder with your command's output, and no BACKDOOR> event traffic was generated on EVS.",
+    dead: "The CFDP download stalls, or nothing shows up in DOWNLINK. Re-check the Source path on the satellite and give CFDP time; it is slow by design.",
+    next: "Methodology complete for the space lab. Remove the backdoor app and files if the exercise calls for cleanup.",
   },
 ];
 

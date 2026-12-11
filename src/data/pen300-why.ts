@@ -229,4 +229,18 @@ export const SAT_WHY: Record<string, string> = {
   "sat-cloak-loop": `Climbing OpenC3 counters during replay are the lie working. 42 is the truth. Command through Holodeck, not through OpenC3, or you will update both the log and the loop story. IA-0007.02 is commanding while the ground picture still looks valid. Watch both screens or you will believe yourself.`,
 
   "sat-cloak-cleanup": `<groundstation-ip> is the real destination. The same TO packet restores it. Turn the cloak off. OpenC3 must match 42 again. Leaving DEST_IP on the attacker address is a downlink outage after you leave. SUNSAFE is the safe parking mode before you stop.`,
+
+  "sat-bd-plan": `A single ground station means short, intermittent passes, so you cannot watch output live. A backdoor is your own cFS app on the software bus: covert tasking off OpenC3's normal path, persistent across passes, able to reach other apps. The five steps are upload, CFDP up, start the app, load its commands, then EXEC or EXEC_QUIET. MITRE ATT&CK Persistence.`,
+
+  "sat-bd-ftp": `Hacking GS nmap showed 21 (FTP) and 22 (SSH). FTP here is anonymous with a blank password. UPLINK is the ground station's outbox that CFDP sends to the satellite; DOWNLINK is where results come back. put backdoor.so stages the pre-built lab artifact. Moving your tool into the environment is MITRE ATT&CK T1105 Ingress Tool Transfer.`,
+
+  "sat-bd-cfdp": `CFDP chunks a file into 256-byte hex pieces over command packets and reassembles it on the satellite, slow by design (~40KB = minutes). UPLOAD_TO_SATELLITE_CC with SOURCE backdoor.so and DESTINATION /cf/backdoor.so does the transfer. Watch DOWNLINK_FILE_PKT DIRECTION: 2 in progress, 99 complete. Still T1105, the transfer continuing up to the target.`,
+
+  "sat-bd-activate": `A file on disk is inert. Executive Services (ES) loads and starts apps. CFE_ES_START_APP with name BACKDOOR, entry point BACKDOOR_AppMain, path /cf/backdoor.so puts your code on the bus as a running service. The async link gives no popup, so confirm by the CFE registered-app count going up by one. This is the persistence foothold (MITRE ATT&CK Persistence).`,
+
+  "sat-bd-load": `The ground tools need the backdoor's command definitions, like any OpenC3 target. Load backdoor_commands.zip from Holodeck's Ready Room. The BACKDOOR_CMD target then exposes NOOP, EXEC, and EXEC_QUIET. Send NOOP first as a heartbeat: an acknowledgement proves the uploaded, started app is live before you change state.`,
+
+  "sat-bd-exec": `EXEC runs a shell string and downlinks the result as an EVS message in CFE_EVS_PACKET MESSAGE, capped at 110 chars. EVS is noisy so Packet Viewer is too fast; use Data Extractor (CFS / CFE_EVS_PACKET / MESSAGE, Add Item, Process) and find the BACKDOOR> line in the CSV. Start with whoami. Arbitrary command execution via your app is MITRE ATT&CK T1059.`,
+
+  "sat-bd-quiet": `EXEC_QUIET skips EVS, so no event traffic and no 110-char limit. It writes output to a file on the satellite; you pull it with CFDP DOWNLOAD_FROM_SATELLITE_CC (Source /data/hacked.txt, Destination hacked.txt) and collect it from the DOWNLINK folder. Avoiding the event log is MITRE ATT&CK T1070; pulling data down is SPARTA EXF-0003. Clean up the app and files when done.`,
 };

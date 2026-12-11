@@ -50,6 +50,13 @@ const ORDER = [
   "sat-cloak-redirect",
   "sat-cloak-loop",
   "sat-cloak-cleanup",
+  "sat-bd-plan",
+  "sat-bd-ftp",
+  "sat-bd-cfdp",
+  "sat-bd-activate",
+  "sat-bd-load",
+  "sat-bd-exec",
+  "sat-bd-quiet",
 ] as const;
 
 const SECTION_OF: Record<(typeof ORDER)[number], (typeof SAT_SECTIONS)[number]> = {
@@ -96,6 +103,13 @@ const SECTION_OF: Record<(typeof ORDER)[number], (typeof SAT_SECTIONS)[number]> 
   "sat-cloak-redirect": "Cloaking Device",
   "sat-cloak-loop": "Cloaking Device",
   "sat-cloak-cleanup": "Cloaking Device",
+  "sat-bd-plan": "Backdoor",
+  "sat-bd-ftp": "Backdoor",
+  "sat-bd-cfdp": "Backdoor",
+  "sat-bd-activate": "Backdoor",
+  "sat-bd-load": "Backdoor",
+  "sat-bd-exec": "Backdoor",
+  "sat-bd-quiet": "Backdoor",
 };
 
 const LEAKS = [
@@ -122,7 +136,7 @@ function card(id: (typeof ORDER)[number]) {
 test("satellite sections are present and in order", () => {
   assert.deepEqual(
     [...SAT_SECTIONS],
-    ["Stack", "Flying", "Tasking", "Rogue GS", "IOCs", "Hacking GS", "Command Interception", "Cloaking Device"],
+    ["Stack", "Flying", "Tasking", "Rogue GS", "IOCs", "Hacking GS", "Command Interception", "Cloaking Device", "Backdoor"],
   );
   assert.deepEqual(
     SAT_TECHNIQUES.map((item) => item.id),
@@ -293,6 +307,46 @@ test("satellite cards keep the method and leak no lab literals", () => {
   assert.match(cloakCleanup.cmd, /<groundstation-ip>/);
   assert.match(cloakCleanup.cmd, /TO_DEBUG_ENABLE_OUTPUT_CC/);
 
+  const bdPlan = card("sat-bd-plan");
+  assert.equal(bdPlan.section, "Backdoor");
+  assert.match(bdPlan.look, /window|pass/i);
+  assert.match(bdPlan.look, /Persistence/i);
+
+  const bdFtp = card("sat-bd-ftp");
+  assert.match(bdFtp.cmd, /ftp <groundstation-host>/);
+  assert.match(bdFtp.cmd, /put backdoor\.so/);
+  assert.match(bdFtp.cmd, /UPLINK/);
+  assert.match(bdFtp.look, /T1105/);
+
+  const bdCfdp = card("sat-bd-cfdp");
+  assert.match(bdCfdp.cmd, /UPLOAD_TO_SATELLITE_CC/);
+  assert.match(bdCfdp.cmd, /\/cf\/backdoor\.so/);
+  assert.match(bdCfdp.cmd, /DOWNLINK_FILE_PKT/);
+  assert.match(bdCfdp.cmd, /DIRECTION/);
+
+  const bdActivate = card("sat-bd-activate");
+  assert.match(bdActivate.cmd, /CFE_ES_START_APP/);
+  assert.match(bdActivate.cmd, /BACKDOOR_AppMain/);
+  assert.match(bdActivate.cmd, /\/cf\/backdoor\.so/);
+
+  const bdLoad = card("sat-bd-load");
+  assert.match(bdLoad.cmd, /backdoor_commands\.zip/);
+  assert.match(bdLoad.cmd, /NOOP/);
+  assert.match(bdLoad.look, /Ready Room/);
+
+  const bdExec = card("sat-bd-exec");
+  assert.match(bdExec.cmd, /CFE_EVS_PACKET/);
+  assert.match(bdExec.cmd, /Data Extractor/);
+  assert.match(bdExec.cmd, /BACKDOOR>/);
+  assert.match(bdExec.look, /110/);
+  assert.match(bdExec.look, /T1059/);
+
+  const bdQuiet = card("sat-bd-quiet");
+  assert.match(bdQuiet.cmd, /DOWNLOAD_FROM_SATELLITE_CC/);
+  assert.match(bdQuiet.cmd, /DOWNLINK/);
+  assert.match(bdQuiet.look, /T1070/);
+  assert.match(bdQuiet.look, /EXF-0003/);
+
   const parts = [
     ...SAT_TECHNIQUES.map((item) =>
       [
@@ -313,6 +367,7 @@ test("satellite cards keep the method and leak no lab literals", () => {
     readFileSync(new URL("../components/sat-iocs.tsx", import.meta.url), "utf8"),
     readFileSync(new URL("../components/sat-intercept.tsx", import.meta.url), "utf8"),
     readFileSync(new URL("../components/sat-cloak.tsx", import.meta.url), "utf8"),
+    readFileSync(new URL("../components/sat-backdoor.tsx", import.meta.url), "utf8"),
   ];
   const blob = parts.join("\n");
   for (const literal of LEAKS) assert.equal(blob.includes(literal), false, literal);
@@ -325,12 +380,14 @@ test("satellite cards keep the method and leak no lab literals", () => {
   assert.match(desk, /SatIocs/);
   assert.match(desk, /SatIntercept/);
   assert.match(desk, /SatCloak/);
+  assert.match(desk, /SatBackdoor/);
   assert.match(desk, /section === "Stack" \|\| section === "All" \? <SatStack \/>/);
   assert.match(desk, /section === "Flying" \|\| section === "All" \? <SatFlying \/>/);
   assert.match(desk, /section === "Tasking" \|\| section === "All" \? <SatThreat \/>/);
   assert.match(desk, /section === "IOCs" \|\| section === "All" \? <SatIocs \/>/);
   assert.match(desk, /section === "Command Interception" \|\| section === "All" \? <SatIntercept \/>/);
   assert.match(desk, /section === "Cloaking Device" \|\| section === "All" \? <SatCloak \/>/);
+  assert.match(desk, /section === "Backdoor" \|\| section === "All" \? <SatBackdoor \/>/);
   assert.match(desk, /WHAT IT DOES/);
   assert.match(desk, /PURSUE/);
   assert.match(desk, /STOP/);
@@ -355,6 +412,11 @@ test("satellite cards keep the method and leak no lab literals", () => {
   assert.match(cloak, /Cloaking device/);
   assert.match(cloak, /DE-0002/);
   assert.match(cloak, /TO_DEBUG_ENABLE_OUTPUT_CC/);
+
+  const backdoor = readFileSync(new URL("../components/sat-backdoor.tsx", import.meta.url), "utf8");
+  assert.match(backdoor, /Backdoor/);
+  assert.match(backdoor, /CFE_ES_START_APP/);
+  assert.match(backdoor, /BACKDOOR>/);
 
   const home = readFileSync(new URL("../components/method-desk.tsx", import.meta.url), "utf8");
   assert.match(home, /function satHref\(\)/);
