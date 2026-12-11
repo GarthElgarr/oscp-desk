@@ -7,7 +7,9 @@ import { useGlobalField } from "@/lib/use-global-field";
 
 const control = "min-h-11 w-full rounded-lg border border-border bg-bg px-3 text-sm text-fg outline-none";
 
-type SessionReply = { ok: true; text: string; closed: boolean; tls: boolean } | { ok: false; error: string };
+type SessionReply =
+  | { ok: true; text: string; closed: boolean; tls: boolean; data: boolean }
+  | { ok: false; error: string; invalid?: boolean; data?: boolean };
 
 function newId(): string {
   const stamp = Date.now().toString(36);
@@ -30,9 +32,9 @@ async function post(body: Record<string, unknown>): Promise<SessionReply> {
     const text = (await response.text()).trim();
     return { ok: false, error: text || "The mail session failed." };
   }
-  const data = (await response.json()) as { ok?: boolean; text?: string; closed?: boolean; tls?: boolean; error?: string };
-  if (!data.ok) return { ok: false, error: data.error || "The mail session failed." };
-  return { ok: true, text: data.text ?? "", closed: Boolean(data.closed), tls: Boolean(data.tls) };
+  const data = (await response.json()) as { ok?: boolean; text?: string; closed?: boolean; tls?: boolean; data?: boolean; error?: string; invalid?: boolean };
+  if (!data.ok) return { ok: false, error: data.error || "The mail session failed.", invalid: Boolean(data.invalid), data: Boolean(data.data) };
+  return { ok: true, text: data.text ?? "", closed: Boolean(data.closed), tls: Boolean(data.tls), data: Boolean(data.data) };
 }
 
 export function MailCard() {
@@ -45,6 +47,7 @@ export function MailCard() {
   const [transcript, setTranscript] = useState("");
   const [connected, setConnected] = useState(false);
   const [tlsOn, setTlsOn] = useState(false);
+  const [dataMode, setDataMode] = useState(false);
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const box = useRef<HTMLPreElement>(null);
@@ -99,12 +102,14 @@ export function MailCard() {
       append(`!! ${reply.error}\n`);
       setConnected(false);
       setTlsOn(false);
+      setDataMode(false);
       setBusy(false);
       return;
     }
     idRef.current = id;
     setConnected(true);
     setTlsOn(reply.tls);
+    setDataMode(reply.data && !reply.closed);
     append(reply.text);
     if (reply.closed) {
       idRef.current = "";
@@ -113,10 +118,13 @@ export function MailCard() {
     setBusy(false);
   }
 
+  // In SMTP DATA mode a blank line is the header/body separator, so it can be sent.
+  const canSend = connected && !busy && (dataMode || Boolean(line.trim()));
+
   async function send() {
     const id = idRef.current;
-    const command = line.trim();
-    if (!id || !command || busy) return;
+    const command = dataMode ? line : line.trim();
+    if (!id || busy || (!dataMode && !command)) return;
     setBusy(true);
     const reply = await post({ op: "send", id, line: command });
     if (!alive.current) {
@@ -125,14 +133,23 @@ export function MailCard() {
     }
     if (!reply.ok) {
       append(`!! ${reply.error}\n`);
+      if (reply.invalid) {
+        // A rejected line does not end the session.
+        setDataMode(Boolean(reply.data));
+        setBusy(false);
+        return;
+      }
       idRef.current = "";
       setConnected(false);
       setTlsOn(false);
+      setDataMode(false);
       setBusy(false);
       return;
     }
     append(reply.text);
     setTlsOn(reply.tls);
+    setDataMode(reply.data && !reply.closed);
+    if (dataMode) setLine("");
     if (reply.closed) {
       idRef.current = "";
       setConnected(false);
@@ -145,6 +162,7 @@ export function MailCard() {
     idRef.current = "";
     setConnected(false);
     setTlsOn(false);
+    setDataMode(false);
     if (!id) return;
     setBusy(true);
     await post({ op: "close", id });
@@ -217,7 +235,7 @@ export function MailCard() {
       </div>
       <div className="flex flex-col gap-3 border-t border-border px-4 py-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="font-mono text-xs tracking-wide text-muted">SESSION{connected ? (tlsOn ? " · TLS" : " · PLAIN") : ""}</p>
+          <p className="font-mono text-xs tracking-wide text-muted">SESSION{connected ? (tlsOn ? " · TLS" : " · PLAIN") : ""}{connected && dataMode ? " · DATA" : ""}</p>
           {connected ? (
             <button type="button" onClick={() => void disconnect()} disabled={busy} className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40">
               Disconnect
@@ -242,11 +260,11 @@ export function MailCard() {
                 void send();
               }
             }}
-            placeholder="One protocol command"
+            placeholder={dataMode ? "One message line. A blank line separates the headers from the body. A line with only a dot ends it." : "One protocol command"}
             spellCheck={false}
             aria-label="Protocol command"
           />
-          <button type="button" onClick={() => void send()} disabled={!connected || busy || !line.trim()} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-border px-4 text-sm text-fg disabled:opacity-40">
+          <button type="button" onClick={() => void send()} disabled={!canSend} className="inline-flex min-h-11 items-center justify-center rounded-lg border border-border px-4 text-sm text-fg disabled:opacity-40">
             Send
           </button>
         </div>

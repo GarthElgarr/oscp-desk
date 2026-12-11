@@ -13,3 +13,4 @@ scans/*
 !scans/README.txt
 data/exam-ledger.json
 .DS_Store
+__pycache__/

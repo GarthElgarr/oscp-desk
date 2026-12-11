@@ -89,11 +89,16 @@ export function mailSessionId(value: unknown): string | null {
   return value;
 }
 
-/** One protocol line. A line break is rejected so a paste cannot send two commands. */
-export function mailLine(value: unknown): string | null {
+/**
+ * One protocol line. A line break is rejected so a paste cannot send two commands.
+ * In SMTP DATA mode the line is message text, so a blank or whitespace-only line
+ * is allowed and the line is kept exactly as typed.
+ */
+export function mailLine(value: unknown, dataMode = false): string | null {
   if (typeof value !== "string") return null;
   const text = value.replace(/\r/g, "");
   if (text.includes("\n") || text.includes("\0")) return null;
+  if (dataMode) return text.length > 998 ? null : text;
   const line = text.trim();
   if (!line || line.length > 998) return null;
   return line;
@@ -148,8 +153,9 @@ export function mailRequest(
   if (!id) return { error: "The session id is missing." };
   if (row.op === "close") return { op: "close", id };
   if (row.op === "send") {
-    const line = mailLine(row.line);
-    if (!line) return { error: "Type one protocol line." };
+    // Keep the line as typed here. mailSend trims it unless the session is in SMTP DATA mode.
+    const line = mailLine(row.line, true);
+    if (line === null) return { error: "Type one protocol line." };
     return { op: "send", id, line };
   }
   if (row.op !== "connect") return { error: "Unknown request." };

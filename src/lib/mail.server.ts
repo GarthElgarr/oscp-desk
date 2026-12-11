@@ -1,11 +1,13 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import type { MailConnectInput } from "./mail-card.ts";
+import { mailLine, type MailConnectInput } from "./mail-card.ts";
 
-export type MailResult = { ok: true; text: string; closed: boolean; tls: boolean } | { ok: false; error: string };
+export type MailResult =
+  | { ok: true; text: string; closed: boolean; tls: boolean; data: boolean }
+  | { ok: false; error: string; invalid?: boolean; data?: boolean };
 
-type PyReply = { ok?: boolean; error?: string; text?: string; closed?: boolean; tls?: boolean };
+type PyReply = { ok?: boolean; error?: string; text?: string; closed?: boolean; tls?: boolean; data?: boolean; invalid?: boolean };
 
 type Pending = (reply: PyReply) => void;
 
@@ -13,6 +15,8 @@ type Session = {
   id: string;
   child: ChildProcessWithoutNullStreams;
   pending: Pending | null;
+  /** True while the SMTP session is reading a message body after DATA. */
+  dataMode: boolean;
   buf: string;
   idle: ReturnType<typeof setTimeout> | null;
 };
@@ -56,7 +60,7 @@ function bump(session: Session) {
 }
 
 function attach(id: string, child: ChildProcessWithoutNullStreams): Session {
-  const session: Session = { id, child, pending: null, buf: "", idle: null };
+  const session: Session = { id, child, pending: null, dataMode: false, buf: "", idle: null };
   child.stdout.setEncoding("utf8");
   child.stdout.on("data", (chunk: string) => {
     session.buf += chunk;
@@ -117,8 +121,11 @@ function ask(session: Session, payload: unknown, timeoutMs: number): Promise<PyR
 }
 
 function resultOf(reply: PyReply, fallback: string): MailResult {
-  if (!reply.ok) return { ok: false, error: reply.error || fallback };
-  return { ok: true, text: reply.text ?? "", closed: Boolean(reply.closed), tls: Boolean(reply.tls) };
+  if (!reply.ok) {
+    if (reply.invalid) return { ok: false, error: reply.error || fallback, invalid: true, data: Boolean(reply.data) };
+    return { ok: false, error: reply.error || fallback };
+  }
+  return { ok: true, text: reply.text ?? "", closed: Boolean(reply.closed), tls: Boolean(reply.tls), data: Boolean(reply.data) };
 }
 
 export function mailConnect(input: MailConnectInput): Promise<MailResult> {
@@ -138,6 +145,7 @@ export function mailConnect(input: MailConnectInput): Promise<MailResult> {
       kill(session);
       return resultOf(reply, "Could not connect.");
     }
+    session.dataMode = Boolean(reply.data);
     bump(session);
     return resultOf(reply, "Could not connect.");
   });
@@ -147,11 +155,23 @@ export function mailSend(id: string, line: string): Promise<MailResult> {
   return enqueue(async () => {
     const session = sessions.get(id);
     if (!session) return { ok: false, error: "Connect first." };
-    const reply = await ask(session, { op: "send", line }, 25_000);
+    // Outside SMTP DATA mode the usual "one protocol line" rule applies.
+    const checked = mailLine(line, session.dataMode);
+    if (checked === null || (!session.dataMode && !checked)) {
+      bump(session);
+      return { ok: false, error: "Type one protocol line.", invalid: true, data: session.dataMode };
+    }
+    const reply = await ask(session, { op: "send", line: checked }, 25_000);
     if (!reply.ok) {
+      // A rejected line leaves the session open so you can correct it.
+      if (reply.invalid) {
+        bump(session);
+        return resultOf(reply, "Type one protocol line.");
+      }
       kill(session);
       return resultOf(reply, "The command failed.");
     }
+    session.dataMode = Boolean(reply.data) && !reply.closed;
     if (reply.closed) kill(session);
     else bump(session);
     return resultOf(reply, "The command failed.");
@@ -161,10 +181,10 @@ export function mailSend(id: string, line: string): Promise<MailResult> {
 export function mailClose(id: string): Promise<MailResult> {
   return enqueue(async () => {
     const session = sessions.get(id);
-    if (!session) return { ok: true, text: "", closed: true, tls: false };
+    if (!session) return { ok: true, text: "", closed: true, tls: false, data: false };
     await ask(session, { op: "close" }, 2_000);
     kill(session);
-    return { ok: true, text: "", closed: true, tls: false };
+    return { ok: true, text: "", closed: true, tls: false, data: false };
   });
 }
 

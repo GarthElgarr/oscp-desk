@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import socket
 import ssl
 import subprocess
@@ -88,6 +89,10 @@ TLS_NOTE = "-- the connection is now TLS\n"
 
 class MailError(Exception):
     pass
+
+
+class MailInputError(MailError):
+    """The line you typed was not valid. The connection stays open."""
 
 
 def format_exchange(sent: str, response: str) -> str:
@@ -159,10 +164,22 @@ class MailClient:
             self.close()
             raise
 
+    def in_data(self) -> bool:
+        """True while SMTP is reading the message body after DATA and 354."""
+        return self.protocol == "smtp" and self.data_mode and not self.closed and self.sock is not None
+
     def send(self, line: str) -> str:
+        if "\n" in line or "\r" in line:
+            raise MailInputError("Type one protocol line.")
+        if self.in_data():
+            # Inside DATA every line is message text: a blank line separates
+            # the headers from the body, and indentation is part of the body.
+            if len(line) > 998:
+                raise MailInputError("Type one protocol line.")
+            return self._exchange(line)
         text = line.strip()
-        if not text or "\n" in line or "\r" in line or len(text) > 998:
-            raise MailError("Type one protocol line.")
+        if not text or len(text) > 998:
+            raise MailInputError("Type one protocol line.")
         return self._exchange(text)
 
     def close(self) -> None:
@@ -308,16 +325,24 @@ class MailClient:
     def _read_imap(self, tag: str) -> str:
         if not tag:
             return self._read_line()
-        lines: list[str] = []
+        chunks: list[str] = []
         want = tag.upper()
         while True:
             line = self._read_line()
-            lines.append(line)
+            chunks.append(line + "\n")
+            size = _imap_literal_size(line)
+            if size is not None:
+                # A literal is exactly `size` bytes of raw data, which may hold
+                # CRLFs and lines that look like the tagged reply. Read all of
+                # it before looking for the end of the reply.
+                chunks.append(self._read_exact(size).decode("utf-8", "replace").replace("\r\n", "\n"))
+                continue
             if line.startswith("+"):
-                return "\n".join(lines)
+                break
             head = line.split(" ", 1)[0]
             if head.upper() == want:
-                return "\n".join(lines)
+                break
+        return "".join(chunks).rstrip("\n")
 
     def _read_line(self) -> str:
         if self.sock is None:
@@ -339,6 +364,25 @@ class MailClient:
         del self.buf[: idx + 1]
         return raw.decode("utf-8", "replace").rstrip("\r\n")
 
+    def _read_exact(self, size: int) -> bytes:
+        if self.sock is None:
+            raise MailError("The session is closed.")
+        while len(self.buf) < size:
+            try:
+                chunk = self.sock.recv(4096)
+            except socket.timeout as exc:
+                raise MailError("The server did not answer in time.") from exc
+            except OSError as exc:
+                raise MailError("The connection closed.") from exc
+            if not chunk:
+                raise MailError("The server closed the connection.")
+            self.buf.extend(chunk)
+            if len(self.buf) > 2_000_000:
+                raise MailError("The response is too large.")
+        raw = bytes(self.buf[:size])
+        del self.buf[:size]
+        return raw
+
     def _write_line(self, line: str) -> None:
         if self.sock is None:
             raise MailError("The session is closed.")
@@ -346,6 +390,20 @@ class MailClient:
             self.sock.sendall((line + "\r\n").encode("utf-8", "replace"))
         except OSError as exc:
             raise MailError("The connection closed.") from exc
+
+
+_LITERAL_END = re.compile(r"\{(\d+)\+?\}$")
+
+
+def _imap_literal_size(line: str) -> int | None:
+    """Byte count of a literal announced at the end of an IMAP reply line."""
+    match = _LITERAL_END.search(line)
+    if not match:
+        return None
+    size = int(match.group(1))
+    if size > 2_000_000:
+        raise MailError("The response is too large.")
+    return size
 
 
 def _reply(obj: dict) -> None:
@@ -405,7 +463,7 @@ def json_loop() -> int:
                     timeout_n = 20.0
                 client = MailClient(host.strip(), port_n, protocol, tls, timeout_n)
                 text = client.connect()
-                _reply({"ok": True, "text": text, "closed": client.closed, "tls": client.upgraded, "banner": client.banner})
+                _reply({"ok": True, "text": text, "closed": client.closed, "tls": client.upgraded, "data": client.in_data(), "banner": client.banner})
             elif op == "send":
                 if client is None or client.sock is None:
                     _reply({"ok": False, "error": "Connect first."})
@@ -414,16 +472,20 @@ def json_loop() -> int:
                 if not isinstance(line, str):
                     _reply({"ok": False, "error": "Type one protocol line."})
                     continue
-                text = client.send(line)
+                try:
+                    text = client.send(line)
+                except MailInputError as exc:
+                    _reply({"ok": False, "error": str(exc), "invalid": True, "closed": False, "data": client.in_data()})
+                    continue
                 closed = client.closed or client.sock is None
-                _reply({"ok": True, "text": text, "closed": closed, "tls": client.upgraded, "response": client.last_response})
+                _reply({"ok": True, "text": text, "closed": closed, "tls": client.upgraded, "data": client.in_data(), "response": client.last_response})
                 if closed:
                     client = None
             elif op == "close":
                 if client is not None:
                     client.close()
                     client = None
-                _reply({"ok": True, "text": "", "closed": True, "tls": False})
+                _reply({"ok": True, "text": "", "closed": True, "tls": False, "data": False})
             elif op == "commands":
                 _reply({"ok": True, "commands": COMMANDS, "ports": PORTS})
             else:
@@ -570,6 +632,110 @@ def self_test() -> int:
         check("221 bye" in text, "smtp quit")
     except MailError as exc:
         check(False, f"smtp plain {exc}")
+    finally:
+        _finish(thread, sock)
+
+    blank_body: list[str] = []
+
+    def smtp_blank(conn: socket.socket) -> None:
+        conn.sendall(b"220 lab ESMTP\r\n")
+        buf = b""
+        indata = False
+        while True:
+            chunk = conn.recv(4096)
+            if not chunk:
+                return
+            buf += chunk
+            while b"\n" in buf:
+                raw, buf = buf.split(b"\n", 1)
+                line = raw.rstrip(b"\r").decode()
+                blank_body.append(line)
+                if indata:
+                    if line == ".":
+                        indata = False
+                        conn.sendall(b"250 queued\r\n")
+                    continue
+                verb = line.upper()
+                if verb == "DATA":
+                    indata = True
+                    conn.sendall(b"354 go\r\n")
+                elif verb == "":
+                    conn.sendall(b"500 empty\r\n")
+                elif verb == "QUIT":
+                    conn.sendall(b"221 bye\r\n")
+                    return
+                else:
+                    conn.sendall(b"250 ok\r\n")
+
+    port, thread, sock = _serve(smtp_blank)
+    try:
+        client = MailClient("127.0.0.1", port, "smtp", "plain", 3)
+        client.connect()
+        try:
+            client.send("")
+            check(False, "blank line outside DATA is refused")
+        except MailInputError:
+            check(not client.closed, "blank line outside DATA keeps the session")
+        client.send("DATA")
+        check(client.in_data(), "DATA enters data mode")
+        subject = client.send("Subject: hi")
+        blank = client.send("")
+        indented = client.send("  indented line")
+        spaces = client.send("   ")
+        dot = client.send(".")
+        check(not client.in_data(), "the lone dot leaves data mode")
+        client.send("QUIT")
+        client.close()
+        thread.join(timeout=3)
+        check(subject == ">> Subject: hi\n" and blank == ">> \n", "blank body line is shown as sent")
+        check(indented == ">>   indented line\n" and spaces == ">>    \n", "body whitespace is kept")
+        check("250 queued" in dot, "smtp dot after blank lines")
+        check(
+            blank_body[:6] == ["DATA", "Subject: hi", "", "  indented line", "   ", "."],
+            f"blank separator and indented body reach the server intact: {blank_body!r}",
+        )
+    except MailError as exc:
+        check(False, f"smtp blank body {exc}")
+    finally:
+        _finish(thread, sock)
+
+    def imap_literal(conn: socket.socket) -> None:
+        buf = bytearray()
+        conn.sendall(b"* OK imap\r\n")
+        while True:
+            line = _readline(conn, buf)
+            if not line:
+                return
+            tag = line.split(" ", 1)[0]
+            if "FETCH" in line.upper():
+                body = b"hello\r\n" + tag.encode() + b" OK fake\r\n  world\r\n"
+                conn.sendall(
+                    b"* 1 FETCH (BODY[] {%d}\r\n" % len(body) + body + b")\r\n" + tag.encode() + b" OK FETCH done\r\n"
+                )
+            elif line.upper().endswith("LOGOUT"):
+                conn.sendall(b"* BYE\r\n" + tag.encode() + b" OK bye\r\n")
+                return
+            else:
+                conn.sendall(b"* 0 EXISTS\r\n" + tag.encode() + b" OK noop\r\n")
+
+    port, thread, sock = _serve(imap_literal)
+    try:
+        client = MailClient("127.0.0.1", port, "imap", "plain", 3)
+        client.connect()
+        fetched = client.send("a1 FETCH 1 BODY[]")
+        after = client.send("a2 NOOP")
+        client.send("a3 LOGOUT")
+        client.close()
+        check(
+            fetched == ">> a1 FETCH 1 BODY[]\n<< * 1 FETCH (BODY[] {28}\n<< hello\n<< a1 OK fake\n<<   world\n<< )\n<< a1 OK FETCH done\n",
+            f"imap literal is read in full: {fetched!r}",
+        )
+        check(after == ">> a2 NOOP\n<< * 0 EXISTS\n<< a2 OK noop\n", f"imap stays in step after a literal: {after!r}")
+        check(_imap_literal_size("* 1 FETCH (BODY[] {12}") == 12, "literal size")
+        check(_imap_literal_size("* 1 FETCH (BODY[] {12+}") == 12, "literal+ size")
+        check(_imap_literal_size("a1 OK done") is None, "no literal")
+    except MailError as exc:
+        check(False, f"imap literal {exc}")
     finally:
         _finish(thread, sock)
 
@@ -813,7 +979,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command:
             sys.stdout.write(client.connect())
             for command in args.command:
-                sys.stdout.write(client.send(command))
+                sys.stdout.write(client.send(command if client.in_data() else command.strip()))
                 if client.closed:
                     break
             client.close()
@@ -830,6 +996,11 @@ def main(argv: list[str] | None = None) -> int:
             except KeyboardInterrupt:
                 sys.stdout.write("\n")
                 break
+            if client.in_data():
+                # A blank line is the header/body separator of the message.
+                sys.stdout.write(client.send(line))
+                sys.stdout.flush()
+                continue
             stripped = line.strip()
             if not stripped:
                 continue
@@ -838,7 +1009,7 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             if stripped in {":quit", ":close"}:
                 break
-            sys.stdout.write(client.send(line))
+            sys.stdout.write(client.send(stripped))
             sys.stdout.flush()
         client.close()
         return 0
