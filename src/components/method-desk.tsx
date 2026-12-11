@@ -55,14 +55,14 @@ const CARD_LINKS: Record<string, DeskLink[]> = {
   "svc-ssh": [{ label: "hydra", section: "Passwords", tool: "hydra", anchor: "builder-hydra" }, { label: "Loot", section: "Loot", anchor: "panel-loot" }],
   "svc-smb": [{ label: "nxc", section: "Active Directory", tool: "nxc", anchor: "builder-nxc" }, { label: "impacket", section: "Active Directory", tool: "impacket", anchor: "builder-impacket" }],
   "svc-http": [{ label: "wfuzz", section: "Web", tool: "wfuzz", anchor: "builder-wfuzz" }],
-  "svc-smtp": [{ label: "hydra", section: "Passwords", tool: "hydra", anchor: "builder-hydra" }],
+  "svc-smtp": [{ label: "mail client", section: "Services", tool: "mail", anchor: "builder-mail" }, { label: "hydra", section: "Passwords", tool: "hydra", anchor: "builder-hydra" }],
   "svc-ldap": [{ label: "nxc", section: "Active Directory", tool: "nxc", anchor: "builder-nxc" }, { label: "impacket", section: "Active Directory", tool: "impacket", anchor: "builder-impacket" }],
   "svc-mysql": [{ label: "hydra", section: "Passwords", tool: "hydra", anchor: "builder-hydra" }],
   "svc-mssql": [{ label: "impacket", section: "Active Directory", tool: "impacket", anchor: "builder-impacket" }, { label: "nxc", section: "Active Directory", tool: "nxc", anchor: "builder-nxc" }],
   "svc-rdp": [{ label: "hydra", section: "Passwords", tool: "hydra", anchor: "builder-hydra" }],
   "svc-winrm": [{ label: "evil-winrm", section: "Windows", anchor: "panel-winrm" }, { label: "nxc", section: "Active Directory", tool: "nxc", anchor: "builder-nxc" }],
   "svc-telnet": [{ label: "hydra", section: "Passwords", tool: "hydra", anchor: "builder-hydra" }],
-  "svc-mail": [{ label: "hydra", section: "Passwords", tool: "hydra", anchor: "builder-hydra" }],
+  "svc-mail": [{ label: "mail client", section: "Services", tool: "mail", anchor: "builder-mail" }, { label: "hydra", section: "Passwords", tool: "hydra", anchor: "builder-hydra" }],
   "svc-vnc": [{ label: "hydra", section: "Passwords", tool: "hydra", anchor: "builder-hydra" }],
   "svc-postgres": [{ label: "hydra", section: "Passwords", tool: "hydra", anchor: "builder-hydra" }],
   "svc-krb": [{ label: "impacket", section: "Active Directory", tool: "impacket", anchor: "builder-impacket" }],
@@ -194,6 +194,7 @@ const PLACES: SearchHit[] = [
   { key: "impacket", label: "Impacket builder", section: "Builders", anchor: "builder-impacket", tool: "impacket", blob: "impacket secretsdump psexec smb wmiexec" },
   { key: "ad", label: "BloodHound, Certipy, Kerbrute", section: "Builders", anchor: "builder-ad", tool: "ad", blob: "bloodhound certipy kerbrute adcs shadow spray userenum" },
   { key: "basic", label: "Base64 user and password", section: "Passwords", anchor: "builder-basic", tool: "basic", blob: "base64 basic auth delimiter burp username password" },
+  { key: "mail", label: "Mail client", section: "Services", anchor: "builder-mail", tool: "mail", blob: "smtp pop3 imap starttls stls ehlo vrfy mail client" },
 ];
 
 function hitScore(label: string, value: string): number {
@@ -395,6 +396,7 @@ export function MethodDesk() {
     want("sqli", section === "Web");
     want("client", section === "Web");
     want("smb", section === "Active Directory" || section === "Services");
+    want("mail", section === "Services");
     want("adhour", section === "Active Directory");
     want("bof", section === "Windows");
     return tools;

@@ -18,6 +18,7 @@ import { Route as ApiHydraRouteImport } from './routes/api/hydra'
 import { Route as ApiImpacketRouteImport } from './routes/api/impacket'
 import { Route as ApiInstallRouteImport } from './routes/api/install'
 import { Route as ApiJobsRouteImport } from './routes/api/jobs'
+import { Route as ApiMailRouteImport } from './routes/api/mail'
 import { Route as ApiNmapRouteImport } from './routes/api/nmap'
 import { Route as ApiPenelopeRouteImport } from './routes/api/penelope'
 import { Route as ApiRunRouteImport } from './routes/api/run'
@@ -73,6 +74,11 @@ const ApiInstallRoute = ApiInstallRouteImport.update({
 const ApiJobsRoute = ApiJobsRouteImport.update({
   id: '/api/jobs',
   path: '/api/jobs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiMailRoute = ApiMailRouteImport.update({
+  id: '/api/mail',
+  path: '/api/mail',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiNmapRoute = ApiNmapRouteImport.update({
@@ -141,6 +147,7 @@ export interface FileRoutesByFullPath {
   '/api/impacket': typeof ApiImpacketRoute
   '/api/install': typeof ApiInstallRoute
   '/api/jobs': typeof ApiJobsRoute
+  '/api/mail': typeof ApiMailRoute
   '/api/nmap': typeof ApiNmapRoute
   '/api/penelope': typeof ApiPenelopeRoute
   '/api/run': typeof ApiRunRoute
@@ -163,6 +170,7 @@ export interface FileRoutesByTo {
   '/api/impacket': typeof ApiImpacketRoute
   '/api/install': typeof ApiInstallRoute
   '/api/jobs': typeof ApiJobsRoute
+  '/api/mail': typeof ApiMailRoute
   '/api/nmap': typeof ApiNmapRoute
   '/api/penelope': typeof ApiPenelopeRoute
   '/api/run': typeof ApiRunRoute
@@ -186,6 +194,7 @@ export interface FileRoutesById {
   '/api/impacket': typeof ApiImpacketRoute
   '/api/install': typeof ApiInstallRoute
   '/api/jobs': typeof ApiJobsRoute
+  '/api/mail': typeof ApiMailRoute
   '/api/nmap': typeof ApiNmapRoute
   '/api/penelope': typeof ApiPenelopeRoute
   '/api/run': typeof ApiRunRoute
@@ -210,6 +219,7 @@ export interface FileRouteTypes {
     | '/api/impacket'
     | '/api/install'
     | '/api/jobs'
+    | '/api/mail'
     | '/api/nmap'
     | '/api/penelope'
     | '/api/run'
@@ -232,6 +242,7 @@ export interface FileRouteTypes {
     | '/api/impacket'
     | '/api/install'
     | '/api/jobs'
+    | '/api/mail'
     | '/api/nmap'
     | '/api/penelope'
     | '/api/run'
@@ -254,6 +265,7 @@ export interface FileRouteTypes {
     | '/api/impacket'
     | '/api/install'
     | '/api/jobs'
+    | '/api/mail'
     | '/api/nmap'
     | '/api/penelope'
     | '/api/run'
@@ -277,6 +289,7 @@ export interface RootRouteChildren {
   ApiImpacketRoute: typeof ApiImpacketRoute
   ApiInstallRoute: typeof ApiInstallRoute
   ApiJobsRoute: typeof ApiJobsRoute
+  ApiMailRoute: typeof ApiMailRoute
   ApiNmapRoute: typeof ApiNmapRoute
   ApiPenelopeRoute: typeof ApiPenelopeRoute
   ApiRunRoute: typeof ApiRunRoute
@@ -353,6 +366,13 @@ declare module '@tanstack/react-router' {
       path: '/api/jobs'
       fullPath: '/api/jobs'
       preLoaderRoute: typeof ApiJobsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/mail': {
+      id: '/api/mail'
+      path: '/api/mail'
+      fullPath: '/api/mail'
+      preLoaderRoute: typeof ApiMailRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/nmap': {
@@ -445,6 +465,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiImpacketRoute: ApiImpacketRoute,
   ApiInstallRoute: ApiInstallRoute,
   ApiJobsRoute: ApiJobsRoute,
+  ApiMailRoute: ApiMailRoute,
   ApiNmapRoute: ApiNmapRoute,
   ApiPenelopeRoute: ApiPenelopeRoute,
   ApiRunRoute: ApiRunRoute,

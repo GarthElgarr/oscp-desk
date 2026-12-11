@@ -289,8 +289,10 @@ Title: something other than 'IIS Windows Server'`,
     id: "svc-smtp",
     section: "Services",
     title: "SMTP",
-    look: "25, 465, 587. First the banner and whether VRFY is allowed. Mail gives you usernames. An open relay is a note, not a shell.",
-    cmd: `# FIRST
+    look: "25, 465, 587. First the banner and whether VRFY is allowed. Mail gives you usernames. An open relay is a note, not a shell. The mail client linked from this card is the same conversation for SMTP, POP3, and IMAP.",
+    cmd: `# mail client linked from this card: one command, then the raw reply
+# SMTP, POP3, and IMAP. Plain, STARTTLS or STLS, and implicit TLS.
+# FIRST
 nc -nv <ip> 25
 # banner, then type
 # EHLO exam
@@ -307,7 +309,7 @@ nmap -Pn -p 25,465,587 --script smtp-commands,smtp-enum-users <ip>
 # you do not send mail and you do not hydra SMTP`,
     alive: "250 User exists for names you can add to a spray list.",
     dead: "Connection refused to VRFY and no webmail. Do not camp here.",
-    next: "Take the names to SMB, WinRM, or the web login.",
+    next: "Take the names to SMB, WinRM, or the web login. POP3 and IMAP are the same mail client, once you already have a password.",
   },
   {
     id: "svc-dns",

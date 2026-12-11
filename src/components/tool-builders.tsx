@@ -14,6 +14,7 @@ import { BasicList } from "@/components/basic-list";
 import { WfuzzBuilder } from "@/components/wfuzz-builder";
 import { FfufBuilder, DirBuilder, SmbBuilder, BofBuilder, SqliBuilder, AdHourBuilder, ClientSideBuilder } from "@/components/study-builders";
 import { SnmpBuilder } from "@/components/snmp-builder";
+import { MailCard } from "@/components/mail-card";
 import { LootPick } from "@/components/loot-card";
 import { getLoot, getLootServer, lootLines, LOOT_HASHCAT, subscribeLoot, type LootKind } from "@/lib/loot";
 import { getGlobals, getGlobalsServer, subscribeGlobals } from "@/lib/desk-globals";
@@ -23,7 +24,7 @@ import { useGlobalField } from "@/lib/use-global-field";
 import { quoteHydraArg } from "@/lib/hydra-args";
 import { outputBasename, PLAIN_OUTPUT, sessionBasename } from "@/lib/output-name";
 
-export type ToolId = "msfvenom" | "identify" | "hashcat" | "john" | "hydra" | "nxc" | "local" | "udp" | "nmap" | "snmp" | "search" | "tunnel" | "wfuzz" | "impacket" | "ad" | "basic" | "ffuf" | "dirs" | "smb" | "bof" | "sqli" | "adhour" | "client";
+export type ToolId = "msfvenom" | "identify" | "hashcat" | "john" | "hydra" | "nxc" | "local" | "udp" | "nmap" | "snmp" | "search" | "tunnel" | "wfuzz" | "impacket" | "ad" | "basic" | "ffuf" | "dirs" | "smb" | "bof" | "sqli" | "adhour" | "client" | "mail";
 
 const LABELS: Record<ToolId, string> = {
   msfvenom: "msfvenom",
@@ -49,6 +50,7 @@ const LABELS: Record<ToolId, string> = {
   sqli: "sqli",
   adhour: "AD hour",
   client: "client",
+  mail: "mail",
 };
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -2078,6 +2080,11 @@ export function Builders({ tools, tab, onTab }: { tools: ToolId[]; tab: ToolId |
       {current === "sqli" ? <SqliBuilder /> : null}
       {current === "adhour" ? <AdHourBuilder /> : null}
       {current === "client" ? <ClientSideBuilder /> : null}
+      {current === "mail" ? (
+        <div id="builder-mail" className="scroll-mt-4">
+          <MailCard />
+        </div>
+      ) : null}
     </div>
   );
 }

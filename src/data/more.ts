@@ -125,7 +125,7 @@ nc <ip> 23`,
     id: "svc-mail",
     section: "Services",
     title: "POP3 and IMAP",
-    look: "110 and 995 are POP. 143 and 993 are IMAP. First a banner. Then one mailbox whose password you already have. You are reading mail for a password or a hostname, not attacking the protocol.",
+    look: "110 and 995 are POP. 143 and 993 are IMAP. First a banner. Then one mailbox whose password you already have. You are reading mail for a password or a hostname, not attacking the protocol. The mail client linked from this card types the line and prints the raw reply. SMTP is on that client too.",
     cmd: `# FIRST
 nc -nv <ip> 110
 # TALK, POP. Typed at the mail prompt.
@@ -146,7 +146,7 @@ nc -nv <ip> 143
 # a password, a hostname, or a ticket in the body. Add every address in the headers to the user list.`,
     alive: "A message with a password, a hostname, or a ticket.",
     dead: "Auth failed, or the inbox is a test message with no secret. Do not brute POP.",
-    next: "Add every name in the headers to your user list.",
+    next: "Add every name in the headers to your user list. The mail client is the same card as SMTP.",
   },
   {
     id: "svc-tftp",

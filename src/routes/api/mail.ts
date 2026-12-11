@@ -1,0 +1,37 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { namedTargets } from "@/lib/exam-block";
+import { mailRequest } from "@/lib/mail-card";
+import { mailClose, mailConnect, mailSend } from "@/lib/mail.server";
+import { examGuard } from "@/lib/scope-guard.server";
+
+export const Route = createFileRoute("/api/mail")({
+  server: {
+    handlers: {
+      POST: async ({ request }) => {
+        let body: unknown;
+        try {
+          body = await request.json();
+        } catch {
+          return new Response("The request was not JSON.\n", { status: 400 });
+        }
+        const job = mailRequest(body);
+        if ("error" in job) return new Response(`${job.error}\n`, { status: 400 });
+        if (job.op === "close") {
+          await mailClose(job.id);
+          return Response.json({ ok: true, text: "", closed: true, tls: false });
+        }
+        if (job.op === "send") {
+          const sent = await mailSend(job.id, job.line);
+          if (!sent.ok) return new Response(`${sent.error}\n`, { status: 400 });
+          return Response.json({ ok: true, text: sent.text, closed: sent.closed, tls: sent.tls });
+        }
+        const command = `python3 tools/mail_client.py --protocol ${job.connect.protocol} --host ${job.connect.host} --port ${job.connect.port} --tls ${job.connect.tls}`;
+        const blocked = examGuard(namedTargets(job.connect.host), command);
+        if (blocked) return new Response(`${blocked}\n`, { status: 403 });
+        const opened = await mailConnect(job.connect);
+        if (!opened.ok) return new Response(`${opened.error}\n`, { status: 400 });
+        return Response.json({ ok: true, text: opened.text, closed: opened.closed, tls: opened.tls });
+      },
+    },
+  },
+});

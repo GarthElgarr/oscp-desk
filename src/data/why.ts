@@ -40,7 +40,7 @@ WRITE into a web root is one webshell, requested once. (Pwn3d!) from nxc means t
 echo and sudo tee -a append one hosts line so a name the site requires resolves to this IP. A second curl to that name shows whether the vhost matters.
 Port 443 starts on the HTTPS card, because the certificate can change the name. A missing security header is not the bug.`,
 
-  "svc-smtp": `nc -nv opens port 25 and shows the banner. EHLO, VRFY, and EXPN are typed at that prompt. VRFY asks whether a name is a mailbox. nmap --script smtp-commands,smtp-enum-users does the same without you typing. MAIL FROM and RCPT TO are the relay test. A 250 for a recipient you did not authenticate for means it relays. That is a note, not a shell. The names go to SMB, WinRM, and the web login.`,
+  "svc-smtp": `nc -nv opens port 25 and shows the banner. EHLO, VRFY, and EXPN are typed at that prompt. VRFY asks whether a name is a mailbox. nmap --script smtp-commands,smtp-enum-users does the same without you typing. MAIL FROM and RCPT TO are the relay test. A 250 for a recipient you did not authenticate for means it relays. That is a note, not a shell. The names go to SMB, WinRM, and the web login. The mail client on the Services page is that same conversation with each reply printed back, and it also speaks POP3 and IMAP. You type one line. It does not try a list of names.`,
 
   "svc-dns": `dig axfr requests the whole zone. @<ip> picks the server. NS and TXT are single record types. host -l and dnsrecon -t axfr are the same transfer in other clients. sudo tee -a appends the hostname the site requires into /etc/hosts. A new name in range gets the HTTP card. DNSAdmins is not this card.`,
 
@@ -311,7 +311,7 @@ The comments under it are the headings you put in notes.txt. They are not comman
   "svc-telnet": `telnet opens a TCP session to port 23 and shows you the banner and the login prompt. nc host 23 does the same with netcat when telnet is not installed. 23 is the port.
 You type a password you already found. You do not start a wordlist.`,
 
-  "svc-mail": `nc -nv shows the banner. On POP you type USER, PASS, LIST, RETR 1, and QUIT. openssl s_client -quiet -connect host:995 is that same conversation over TLS. IMAP uses tags: a1 LOGIN, a2 LIST, a3 SELECT INBOX, a4 FETCH 1 BODY[]. You are reading one message for a password or a hostname. A failed login ends the card.`,
+  "svc-mail": `nc -nv shows the banner. On POP you type USER, PASS, LIST, RETR 1, and QUIT. openssl s_client -quiet -connect host:995 is that same conversation over TLS. IMAP uses tags: a1 LOGIN, a2 LIST, a3 SELECT INBOX, a4 FETCH 1 BODY[]. You are reading one message for a password or a hostname. A failed login ends the card. The mail client on the Services page types these lines and prints the raw reply. STARTTLS, STLS, and the implicit TLS ports are on that card. SMTP is there too.`,
 
   "svc-tftp": `sudo nmap -sU -p 69 scans UDP 69, which needs root. tftp-enum tries common filenames because TFTP will not list a directory. atftp --get -r is the remote name and -l is the local save. put uploads, and only when you already know that name gets executed.`,
 
