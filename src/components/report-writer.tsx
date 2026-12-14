@@ -22,7 +22,7 @@ import { reportMarkdown } from "@/lib/report-md";
 import { buildReportPdf } from "@/lib/report-pdf";
 import { packCommands } from "@/lib/exam-rules";
 import { previewPathPrefix } from "@/lib/preview-path-prefix";
-import { captureScreenshot } from "@/lib/report-capture";
+import { captureScreenshot, screenCaptureAvailable } from "@/lib/report-capture";
 import {
   directoryPickerAvailable,
   loadShotDir,
@@ -644,6 +644,9 @@ export function ReportWriter() {
                   <div className="flex flex-col gap-2">
                     <span className="font-mono text-xs tracking-wide text-muted">SCREENSHOTS</span>
                     <p className="text-xs text-muted">One frame per flag: the command, id or whoami, the IP, and the flag. Do not crop the prompt. Screenshot shares a screen or window and keeps one frame. Screenshot + save also writes that JPEG into a folder you choose.</p>
+                    {!screenCaptureAvailable() ? (
+                      <p className="text-xs text-muted">Screen capture is not available in this browser. Use Add screenshot to upload an image instead.</p>
+                    ) : null}
                     {host.shots.map((shot) => {
                       const file = shots.get(shot.id);
                       return (
@@ -687,7 +690,8 @@ export function ReportWriter() {
                       </label>
                       <button
                         type="button"
-                        disabled={capturing}
+                        disabled={capturing || !screenCaptureAvailable()}
+                        title={!screenCaptureAvailable() ? "Screen capture is not available in this browser" : undefined}
                         onClick={() => shoot(host, index, false)}
                         className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm text-fg disabled:opacity-40"
                       >
@@ -696,7 +700,8 @@ export function ReportWriter() {
                       </button>
                       <button
                         type="button"
-                        disabled={capturing}
+                        disabled={capturing || !screenCaptureAvailable()}
+                        title={!screenCaptureAvailable() ? "Screen capture is not available in this browser" : undefined}
                         onClick={() => shoot(host, index, true)}
                         className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm text-fg disabled:opacity-40"
                       >

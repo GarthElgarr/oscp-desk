@@ -1,5 +1,10 @@
 import { SCREEN_CAPTURE_UNSUPPORTED, shotTimestamp } from "./report-shot-file.ts";
 
+/** True when this page can open the screen or window picker. */
+export function screenCaptureAvailable(): boolean {
+  return typeof navigator !== "undefined" && typeof navigator.mediaDevices?.getDisplayMedia === "function";
+}
+
 /** One JPEG frame from a screen or window the user picks. Tracks are stopped before this returns. */
 export async function captureScreenshot(): Promise<File> {
   const media = typeof navigator === "undefined" ? undefined : navigator.mediaDevices;
