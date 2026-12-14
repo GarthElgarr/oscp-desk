@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AiRouteImport } from './routes/ai'
+import { Route as ReportRouteImport } from './routes/report'
 import { Route as SatelliteRouteImport } from './routes/satellite'
 import { Route as ApiAdRouteImport } from './routes/api/ad'
 import { Route as ApiExamRouteImport } from './routes/api/exam'
@@ -39,6 +40,11 @@ const IndexRoute = IndexRouteImport.update({
 const AiRoute = AiRouteImport.update({
   id: '/ai',
   path: '/ai',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ReportRoute = ReportRouteImport.update({
+  id: '/report',
+  path: '/report',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SatelliteRoute = SatelliteRouteImport.update({
@@ -140,6 +146,7 @@ const RevshellsRawSplatRoute = RevshellsRawSplatRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/ai': typeof AiRoute
+  '/report': typeof ReportRoute
   '/satellite': typeof SatelliteRoute
   '/api/ad': typeof ApiAdRoute
   '/api/exam': typeof ApiExamRoute
@@ -163,6 +170,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/ai': typeof AiRoute
+  '/report': typeof ReportRoute
   '/satellite': typeof SatelliteRoute
   '/api/ad': typeof ApiAdRoute
   '/api/exam': typeof ApiExamRoute
@@ -187,6 +195,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/ai': typeof AiRoute
+  '/report': typeof ReportRoute
   '/satellite': typeof SatelliteRoute
   '/api/ad': typeof ApiAdRoute
   '/api/exam': typeof ApiExamRoute
@@ -212,6 +221,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/ai'
+    | '/report'
     | '/satellite'
     | '/api/ad'
     | '/api/exam'
@@ -235,6 +245,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/ai'
+    | '/report'
     | '/satellite'
     | '/api/ad'
     | '/api/exam'
@@ -258,6 +269,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/ai'
+    | '/report'
     | '/satellite'
     | '/api/ad'
     | '/api/exam'
@@ -282,6 +294,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AiRoute: typeof AiRoute
+  ReportRoute: typeof ReportRoute
   SatelliteRoute: typeof SatelliteRoute
   ApiAdRoute: typeof ApiAdRoute
   ApiExamRoute: typeof ApiExamRoute
@@ -317,6 +330,13 @@ declare module '@tanstack/react-router' {
       path: '/ai'
       fullPath: '/ai'
       preLoaderRoute: typeof AiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/report': {
+      id: '/report'
+      path: '/report'
+      fullPath: '/report'
+      preLoaderRoute: typeof ReportRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/satellite': {
@@ -458,6 +478,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AiRoute: AiRoute,
+  ReportRoute: ReportRoute,
   SatelliteRoute: SatelliteRoute,
   ApiAdRoute: ApiAdRoute,
   ApiExamRoute: ApiExamRoute,
