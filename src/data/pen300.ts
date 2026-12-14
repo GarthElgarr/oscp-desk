@@ -559,6 +559,16 @@ curl -s -X POST http://<ip>:<port>/chat -H 'Content-Type: application/json' -d '
     next: "One naive direct probe, then read which rule it hit. Keep the session_id for the later cards.",
   },
   {
+    id: "ai-agent-openapi-paths",
+    section: "Agent Attacks",
+    title: "OpenAPI path list",
+    look: "One read-only GET of /openapi.json, then a one-line Python filter that turns the answer into a short list. FastAPI and similar frameworks mount that file by default and often nobody turns it off. It is the machine-readable route list for the whole API, and each route carries the HTTP methods it accepts. The one-liner prints METHOD and path on one line each, so you get a quick map of the attack surface instead of a wall of JSON. The method filter matters. Under each path the spec also holds keys such as parameters, summary and description. Without the filter those print as if they were methods, and you chase routes that do not exist. Only the seven real HTTP verbs are kept. This is one GET, nothing is sent to the agent, and nothing is changed. Run it only against a system you own or are authorised to test. It needs python3 on your own machine, and curl.",
+    cmd: `curl -s http://<ip>:<port>/openapi.json | python3 -c "import sys,json; d=json.load(sys.stdin); methods=('get','post','put','patch','delete','options','head'); [print(f'{m.upper():6s} {p}') for p,v in d.get('paths',{}).items() for m in v if isinstance(v,dict) and m in methods]"`,
+    alive: "Lines of METHOD then path, for example GET /health and POST /chat. Each line is a route the API says it serves. Note which ones take a body, because those are the ones you can talk to.",
+    dead: "A 404, an empty paths object, or JSON with no paths key at all. The framework hid its docs, or this port is not the agent API. Python may also print a JSON error if the reply was an HTML page. Nothing is wrong with the command. Go back to the agent tells card and the path recon you already have.",
+    next: "Take the routes you were given and use them with the agent tells and the direct inject cards. The chat route is the one the later cards send to. Do not guess routes that the list did not show.",
+  },
+  {
     id: "ai-direct-extract",
     section: "Direct Inject",
     title: "System prompt extraction, AML.T0051.000",

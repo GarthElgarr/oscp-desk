@@ -1,7 +1,16 @@
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createTerminalFeed, openJob } from "./live-jobs.server";
-import { INSTALL_PACKAGES, INSTALL_TOOL_LABELS, TOOL_CHECKS, manualInstallCommand, type InstallSummary } from "./install-tools";
+import {
+  INSTALL_PACKAGES,
+  INSTALL_TOOL_LABELS,
+  KERBRUTE_PATH,
+  KERBRUTE_VERSION,
+  TOOL_CHECKS,
+  kerbruteInstallScript,
+  manualInstallCommand,
+  type InstallSummary,
+} from "./install-tools";
 import { ensureStandardUploads } from "./peas.server";
 
 const MAX_OUT = 500_000;
@@ -26,6 +35,11 @@ function asRoot(): boolean {
 function apt(args: string[]): Step {
   if (asRoot()) return { bin: args[0], args: args.slice(1) };
   return { bin: "sudo", args: ["-n", ...args] };
+}
+
+/** Same script manualInstallCommand pastes, so the button and the pasted command install kerbrute the same way. */
+function kerbruteStep(): Step {
+  return apt(["sh", "-c", kerbruteInstallScript()]);
 }
 
 function steps(): Step[] {
@@ -132,6 +146,14 @@ async function runInstall(handle: Handle) {
         report({ verdict: "fail", title: "sudo wants a password, so the install did not run.", outstanding: [] });
         break;
       }
+      handle.push(`[exit ${result.code ?? "unknown"}]\n\n`);
+    }
+    if (!handle.stopped() && !blocked) {
+      // Not an apt package. A failed download is only logged, so the check below reports kerbrute missing and nothing else.
+      handle.push(`kerbrute is not in apt. Installing the ropnop ${KERBRUTE_VERSION} release binary to ${KERBRUTE_PATH}.\n`);
+      const step = kerbruteStep();
+      handle.push(`$ ${step.bin} ${step.args.slice(0, 2).join(" ")} <kerbrute install script>\n`);
+      const result = await run(step);
       handle.push(`[exit ${result.code ?? "unknown"}]\n\n`);
     }
     if (!handle.stopped() && !blocked) {
