@@ -95,6 +95,7 @@ const MODULE3 = [
   "ai-agent-surface",
   "ai-agent-cycle",
   "ai-agent-enum",
+  "ai-agent-openapi-paths",
   "ai-direct-extract",
   "ai-direct-bypass",
   "ai-direct-hijack",
@@ -158,6 +159,20 @@ test("module 3 agent-attack cards keep the method and leak no lab literals", () 
   assert.match(agentEnum.cmd, /\/openapi\.json/);
   assert.match(agentEnum.cmd, /\/chat/);
   assert.match(agentEnum.look, /session_id/);
+
+  const openapiPaths = card("ai-agent-openapi-paths");
+  assert.equal(openapiPaths.section, "Agent Attacks");
+  assert.equal(
+    openapiPaths.cmd,
+    `curl -s http://<ip>:<port>/openapi.json | python3 -c "import sys,json; d=json.load(sys.stdin); methods=('get','post','put','patch','delete','options','head'); [print(f'{m.upper():6s} {p}') for p,v in d.get('paths',{}).items() for m in v if isinstance(v,dict) and m in methods]"`,
+  );
+  assert.match(openapiPaths.look, /parameters/);
+  assert.match(openapiPaths.look, /authorised/);
+  assert.match(openapiPaths.alive, /POST \/chat/);
+  assert.match(openapiPaths.dead, /404/);
+  assert.equal(/\d+\.\d+\.\d+\.\d+/.test(openapiPaths.cmd), false);
+  const ids = AI_TECHNIQUES.map((item) => item.id);
+  assert.equal(ids.indexOf("ai-agent-openapi-paths"), ids.indexOf("ai-agent-enum") + 1);
 
   const extract = card("ai-direct-extract");
   assert.equal(extract.section, "Direct Inject");

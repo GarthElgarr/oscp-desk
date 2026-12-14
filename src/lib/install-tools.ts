@@ -10,7 +10,6 @@ export const INSTALL_PACKAGES = [
   "python3-impacket",
   "bloodhound.py",
   "certipy-ad",
-  "kerbrute",
   "socat",
   "proxychains4",
   "ligolo-ng",
@@ -52,11 +51,51 @@ export const INSTALL_TOOL_LABELS = [
   "onesixtyone",
 ] as const;
 
+/**
+ * kerbrute is not a Kali apt package, so it is not in INSTALL_PACKAGES. It comes from the official
+ * ropnop GitHub release instead. v1.0.3 ships linux amd64 and 386 binaries and no arm64 build.
+ */
+export const KERBRUTE_VERSION = "v1.0.3";
+export const KERBRUTE_PATH = "/usr/local/bin/kerbrute";
+const KERBRUTE_RELEASE = `https://github.com/ropnop/kerbrute/releases/download/${KERBRUTE_VERSION}`;
+
+/** Release asset for a `uname -m` value, or null when v1.0.3 has no build for that CPU. */
+export function kerbruteAsset(machine: string): string | null {
+  switch (machine.trim()) {
+    case "x86_64":
+    case "amd64":
+      return "kerbrute_linux_amd64";
+    case "i386":
+    case "i686":
+      return "kerbrute_linux_386";
+    default:
+      return null;
+  }
+}
+
+export function kerbruteUrl(asset: string): string {
+  return `${KERBRUTE_RELEASE}/${asset}`;
+}
+
+/**
+ * POSIX sh that picks the asset from uname -m, downloads it and installs it to KERBRUTE_PATH.
+ * It must run as root. A CPU with no build prints a skip line and exits 0. A failed download exits non-zero.
+ * It has no single quotes, so manualInstallCommand can wrap it in sh -c '...'.
+ * Keep the case arms in step with kerbruteAsset.
+ */
+export function kerbruteInstallScript(): string {
+  return [
+    `case "$(uname -m)" in x86_64|amd64) a=${kerbruteAsset("x86_64")};; i386|i686) a=${kerbruteAsset("i686")};; *) echo "kerbrute: no ${KERBRUTE_VERSION} release binary for $(uname -m), skipping";; esac`,
+    `if [ -n "$a" ]; then t=$(mktemp) && curl -fsSL --retry 2 -o "$t" "${KERBRUTE_RELEASE}/$a" && chmod 0755 "$t" && mv "$t" ${KERBRUTE_PATH}; rc=$?; rm -f "$t"; if [ $rc -ne 0 ]; then echo "kerbrute: download or install failed"; fi; exit $rc; fi`,
+  ].join("; ");
+}
+
 export function manualInstallCommand(): string {
   return [
     "sudo apt-get update",
     `sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ${INSTALL_PACKAGES.join(" ")}`,
     "sudo gzip -dkf /usr/share/wordlists/rockyou.txt.gz",
+    `sudo sh -c '${kerbruteInstallScript()}'`,
   ].join(" && ");
 }
 
