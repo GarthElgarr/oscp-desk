@@ -49,6 +49,8 @@ export type ExamReport = {
 export type Gap = { level: "miss" | "warn"; text: string };
 
 const STORE = "oscp-exam-report-v1";
+/** localStorage key, so another tab can tell when the report changed. */
+export const REPORT_STORE_KEY = STORE;
 
 export function hostTemplate(kind: HostReport["kind"], id: string): HostReport {
   return {

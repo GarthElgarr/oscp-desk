@@ -6,6 +6,7 @@ import {
   hostStarted,
   hostTemplate,
   loadReport,
+  REPORT_STORE_KEY,
   moveHost,
   reachedLabel,
   reachedWarning,
@@ -117,6 +118,23 @@ export function ReportWriter() {
       .then(setShots)
       .catch(() => setError("Screenshots saved in this browser could not be opened."))
       .finally(() => setShotsReady(true));
+  }, []);
+
+  // The report can be open in the desk and in its own tab. Pick up edits made in the other one,
+  // so a stale copy here never writes over them.
+  useEffect(() => {
+    function onStorage(event: StorageEvent) {
+      if (event.key !== REPORT_STORE_KEY || event.newValue === null) return;
+      const next = loadReport();
+      if (!next) return;
+      setReport(next);
+      const ids = next.hosts.flatMap((host) => host.shots.map((shot) => shot.id));
+      void loadShots(ids)
+        .then((loaded) => setShots((current) => new Map([...current, ...loaded])))
+        .catch(() => undefined);
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
   useEffect(() => {
