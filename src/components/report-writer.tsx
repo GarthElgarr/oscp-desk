@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Download } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Camera, Download, ExternalLink, FolderDown } from "lucide-react";
 import {
   blankReport,
   hostLabel,
   hostStarted,
   hostTemplate,
   loadReport,
+  REPORT_STORE_KEY,
   moveHost,
   reachedLabel,
   reachedWarning,
@@ -20,7 +21,27 @@ import { reportHtml } from "@/lib/report-html";
 import { reportMarkdown } from "@/lib/report-md";
 import { buildReportPdf } from "@/lib/report-pdf";
 import { packCommands } from "@/lib/exam-rules";
+import { previewPathPrefix } from "@/lib/preview-path-prefix";
+import { captureScreenshot, screenCaptureAvailable } from "@/lib/report-capture";
+import {
+  directoryPickerAvailable,
+  loadShotDir,
+  pickShotDirectory,
+  requestShotPermission,
+  saveShotDir,
+  shotDirPermission,
+  writeShotFile,
+} from "@/lib/report-fs";
 import { deleteShot, fileToShot, loadShots, putShot, shotBytes, type StoredShot } from "@/lib/report-shots";
+import {
+  FOLDER_PICKER_FALLBACK,
+  captureFailureMessage,
+  directoryStep,
+  isUserCancel,
+  shotJpegName,
+  shotSaveMode,
+  shotTimestamp,
+} from "@/lib/report-shot-file";
 
 const input = "w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-fg outline-none";
 const area = `${input} min-h-28 font-mono text-xs leading-relaxed`;
@@ -34,6 +55,12 @@ function download(filename: string, blob: Blob) {
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function reportHref(): string {
+  if (typeof window === "undefined") return "/report";
+  const prefix = previewPathPrefix(window.location.hostname, window.location.pathname) ?? "";
+  return `${prefix}/report`;
 }
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
@@ -76,7 +103,11 @@ export function ReportWriter() {
   const [preview, setPreview] = useState(false);
   const [busy, setBusy] = useState<"html" | "pdf" | "md" | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [confirmReset, setConfirmReset] = useState(false);
+  const [capturing, setCapturing] = useState(false);
+  const [shotDirName, setShotDirName] = useState("");
+  const dirRef = useRef<FileSystemDirectoryHandle | null>(null);
 
   useEffect(() => {
     const loaded = loadReport() ?? blankReport();
@@ -89,6 +120,23 @@ export function ReportWriter() {
       .finally(() => setShotsReady(true));
   }, []);
 
+  // The report can be open in the desk and in its own tab. Pick up edits made in the other one,
+  // so a stale copy here never writes over them.
+  useEffect(() => {
+    function onStorage(event: StorageEvent) {
+      if (event.key !== REPORT_STORE_KEY || event.newValue === null) return;
+      const next = loadReport();
+      if (!next) return;
+      setReport(next);
+      const ids = next.hosts.flatMap((host) => host.shots.map((shot) => shot.id));
+      void loadShots(ids)
+        .then((loaded) => setShots((current) => new Map([...current, ...loaded])))
+        .catch(() => undefined);
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
   useEffect(() => {
     if (!report) return;
     try {
@@ -97,6 +145,20 @@ export function ReportWriter() {
       setError("This browser could not save the report text. The last edit may be lost on refresh.");
     }
   }, [report]);
+
+  useEffect(() => {
+    let gone = false;
+    void loadShotDir()
+      .then((handle) => {
+        if (gone || !handle) return;
+        dirRef.current = handle;
+        setShotDirName(handle.name);
+      })
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, []);
 
   const html = useMemo(() => (report ? reportHtml(report, shots) : ""), [report, shots]);
   const gaps = report ? reportGaps(report, shotsReady ? new Set(shots.keys()) : undefined) : [];
@@ -136,8 +198,9 @@ export function ReportWriter() {
     return merged;
   }
 
-  async function addShot(hostId: string, file: File) {
+  async function addShot(hostId: string, file: File): Promise<boolean> {
     setError("");
+    setNotice("");
     try {
       const shot = await fileToShot(file);
       const id = crypto.randomUUID();
@@ -153,9 +216,121 @@ export function ReportWriter() {
             }
           : current,
       );
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not add that image.");
+      return false;
     }
+  }
+
+  function rememberDir(handle: FileSystemDirectoryHandle) {
+    dirRef.current = handle;
+    setShotDirName(handle.name);
+    void saveShotDir(handle).catch(() => undefined);
+  }
+
+  function takeDirectory(): Promise<FileSystemDirectoryHandle | null> {
+    return pickShotDirectory()
+      .then((handle) => {
+        rememberDir(handle);
+        return handle;
+      })
+      .catch((err: unknown) => {
+        if (isUserCancel(err)) return null;
+        throw err;
+      });
+  }
+
+  async function directoryForSave(): Promise<FileSystemDirectoryHandle | null> {
+    const saved = dirRef.current;
+    if (!saved) return takeDirectory();
+    let permission: "granted" | "denied" | "prompt" | "missing" = "missing";
+    try {
+      permission = await shotDirPermission(saved);
+    } catch {
+      permission = "missing";
+    }
+    const step = directoryStep(false, true, permission);
+    if (step === "use") return saved;
+    if (step === "request") {
+      try {
+        const next = await requestShotPermission(saved);
+        if (next === "granted") return saved;
+      } catch (err) {
+        if (isUserCancel(err)) return null;
+      }
+    }
+    return takeDirectory();
+  }
+
+  function changeFolder() {
+    setError("");
+    setNotice("");
+    if (shotSaveMode(directoryPickerAvailable()) === "download") {
+      setNotice("This browser has no folder picker. Screenshot + save downloads the JPEG instead.");
+      return;
+    }
+    void takeDirectory()
+      .then((handle) => {
+        if (!handle) setError("Folder selection was cancelled.");
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : "Could not change the folder.");
+      });
+  }
+
+  function shoot(host: HostReport, index: number, save: boolean) {
+    if (!report || capturing) return;
+    setError("");
+    setNotice("");
+    const current = report;
+    const mode = save ? shotSaveMode(directoryPickerAvailable()) : null;
+    const dirPromise = mode === "directory" ? directoryForSave() : null;
+    setCapturing(true);
+    void (async () => {
+      try {
+        let dir: FileSystemDirectoryHandle | null = null;
+        if (dirPromise) {
+          try {
+            dir = await dirPromise;
+          } catch (err) {
+            setError(err instanceof Error ? err.message : "Could not open the screenshot folder.");
+            return;
+          }
+          if (!dir) {
+            setError("Folder selection was cancelled. No screenshot was taken.");
+            return;
+          }
+        }
+        let file: File;
+        try {
+          file = await captureScreenshot();
+        } catch (err) {
+          setError(captureFailureMessage(err));
+          return;
+        }
+        const added = await addShot(host.id, file);
+        if (!added || !save) return;
+        const name = shotJpegName(reportFileBase(current), hostLabel(host, index), shotTimestamp(new Date()));
+        if (mode !== "directory" || !dir) {
+          download(name, file);
+          setNotice(FOLDER_PICKER_FALLBACK);
+          return;
+        }
+        try {
+          await writeShotFile(dir, name, file);
+        } catch (err) {
+          const detail = err instanceof Error ? err.message : "";
+          setError(
+            detail
+              ? `The screenshot is on this host, but it was not written to the folder. ${detail}`
+              : "The screenshot is on this host, but it was not written to the folder.",
+          );
+        }
+      } finally {
+        setCapturing(false);
+      }
+    })();
   }
 
   async function removeShot(hostId: string, shotId: string) {
@@ -275,6 +450,15 @@ export function ReportWriter() {
             <Download className="size-4" aria-hidden="true" />
             {busy === "md" ? "Building Markdown" : "Download Markdown"}
           </button>
+          <a
+            href={reportHref()}
+            target="_blank"
+            rel="noopener"
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm text-fg"
+          >
+            <ExternalLink className="size-4" aria-hidden="true" />
+            Open in new tab
+          </a>
           <button
             type="button"
             onClick={() => {
@@ -300,6 +484,7 @@ export function ReportWriter() {
           </button>
         </div>
         {error ? <p className="text-sm text-dead">{error}</p> : null}
+        {notice ? <p className="text-sm text-muted">{notice}</p> : null}
         <PackChecklist base={reportFileBase(report)} />
         {preview ? <iframe title="Report preview" className="h-[70vh] w-full rounded-lg border border-border bg-white" srcDoc={html} /> : null}
 
@@ -458,7 +643,10 @@ export function ReportWriter() {
                   </Field>
                   <div className="flex flex-col gap-2">
                     <span className="font-mono text-xs tracking-wide text-muted">SCREENSHOTS</span>
-                    <p className="text-xs text-muted">One frame per flag: the command, id or whoami, the IP, and the flag. Do not crop the prompt.</p>
+                    <p className="text-xs text-muted">One frame per flag: the command, id or whoami, the IP, and the flag. Do not crop the prompt. Screenshot shares a screen or window and keeps one frame. Screenshot + save also writes that JPEG into a folder you choose.</p>
+                    {!screenCaptureAvailable() ? (
+                      <p className="text-xs text-muted">Screen capture is not available in this browser. Use Add screenshot to upload an image instead.</p>
+                    ) : null}
                     {host.shots.map((shot) => {
                       const file = shots.get(shot.id);
                       return (
@@ -486,19 +674,49 @@ export function ReportWriter() {
                         </div>
                       );
                     })}
-                    <label className="inline-flex min-h-11 w-fit items-center rounded-lg border border-border px-3 text-sm text-fg">
-                      Add screenshot
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="sr-only"
-                        onChange={(event) => {
-                          const file = event.target.files?.[0];
-                          event.target.value = "";
-                          if (file) void addShot(host.id, file);
-                        }}
-                      />
-                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex min-h-11 w-fit items-center rounded-lg border border-border px-3 text-sm text-fg">
+                        Add screenshot
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="sr-only"
+                          onChange={(event) => {
+                            const file = event.target.files?.[0];
+                            event.target.value = "";
+                            if (file) void addShot(host.id, file);
+                          }}
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={capturing || !screenCaptureAvailable()}
+                        title={!screenCaptureAvailable() ? "Screen capture is not available in this browser" : undefined}
+                        onClick={() => shoot(host, index, false)}
+                        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm text-fg disabled:opacity-40"
+                      >
+                        <Camera className="size-4" aria-hidden="true" />
+                        Screenshot
+                      </button>
+                      <button
+                        type="button"
+                        disabled={capturing || !screenCaptureAvailable()}
+                        title={!screenCaptureAvailable() ? "Screen capture is not available in this browser" : undefined}
+                        onClick={() => shoot(host, index, true)}
+                        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm text-fg disabled:opacity-40"
+                      >
+                        <FolderDown className="size-4" aria-hidden="true" />
+                        Screenshot + save
+                      </button>
+                      <button
+                        type="button"
+                        onClick={changeFolder}
+                        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm text-muted"
+                      >
+                        Change folder
+                      </button>
+                      {shotDirName ? <span className="text-xs text-muted">Folder: {shotDirName}</span> : null}
+                    </div>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={() => move(host.id, -1)} disabled={moveHost(report.hosts, host.id, -1) === report.hosts} className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40">Up</button>
