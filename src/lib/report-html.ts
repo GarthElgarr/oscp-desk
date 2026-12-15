@@ -177,13 +177,14 @@ export function reportHtml(report: ExamReport, shots: Map<string, ShotFile>): st
   <title>${esc(title)}</title>
   <style>${themeDocumentCss(theme)}</style>
 </head>
-<body class="kind-${theme.kind} chrome-${theme.chrome} rule-${theme.headingRule} table-${theme.table} code-${theme.code} cap-${theme.caption} effect-${theme.effect} marker-${theme.marker}">
+<body class="kind-${theme.kind} chrome-${theme.chrome} rule-${theme.headingRule} table-${theme.table} code-${theme.code} cap-${theme.caption} effect-${theme.effect} marker-${theme.marker}${theme.kind === "hacker" ? ` flavor-${theme.id}` : ""}">
 <header class="letterhead">
   ${lockup}
   <span>OSCP Exam Report</span>
 </header>
 <main>
   <section class="cover cover-${theme.cover}">
+    ${theme.kind === "hacker" ? `<div class="flavor" aria-hidden="true"></div>` : ""}
     <div>
       ${coverLockup}
       <p class="kicker">${BRAND_KICKER}</p>
