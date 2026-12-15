@@ -4,6 +4,8 @@ import {
   addShotMeta,
   addStep,
   blankReport,
+  figureCaption,
+  figureMap,
   flagRows,
   hostShotList,
   hostStarted,
@@ -11,12 +13,18 @@ import {
   httpUrl,
   migrateReport,
   moveBlock,
+  moveHost,
+  moveShotBlock,
+  moveShots,
   moveStep,
   parseReport,
   phaseHasContent,
   privescPlaceholder,
+  removeHost,
   removeShotMeta,
   removeStep,
+  reportFigures,
+  stepBlocks,
   reportGaps,
   reportReferences,
   stepsForExport,
@@ -298,6 +306,138 @@ test("blocks move, code and links round-trip, and only http links are kept", () 
   assert.deepEqual(refs, [
     { host: "WEB", title: "GTFOBins", url: "https://gtfobins.github.io/gtfobins/sudo/" },
   ]);
+});
+
+test("proof screenshots move up and down and stop at the ends", () => {
+  let shots = [
+    { id: "a", caption: "first" },
+    { id: "b", caption: "second" },
+    { id: "c", caption: "third" },
+  ];
+  assert.equal(moveShots(shots, "a", -1), shots);
+  assert.equal(moveShots(shots, "c", 1), shots);
+  assert.equal(moveShots(shots, "missing", 1), shots);
+  shots = moveShots(shots, "c", -1);
+  assert.deepEqual(
+    shots.map((shot) => shot.id),
+    ["a", "c", "b"],
+  );
+  shots = moveShots(shots, "a", 1);
+  assert.deepEqual(
+    shots.map((shot) => shot.id),
+    ["c", "a", "b"],
+  );
+  const host = hostTemplate("standalone", "h");
+  host.ip = "192.0.2.20";
+  host.shots = shots;
+  const report = blankReport();
+  report.hosts = [host];
+  const saved = parseReport(JSON.stringify(report));
+  assert.deepEqual(
+    saved?.hosts[0].shots.map((shot) => shot.id),
+    ["c", "a", "b"],
+  );
+});
+
+test("a step screenshot moves among the other screenshots in that step", () => {
+  const blocks = [
+    { id: "t1", kind: "text" as const, text: "before" },
+    { id: "s1", kind: "shot" as const, shotId: "a", caption: "alpha" },
+    { id: "t2", kind: "text" as const, text: "between" },
+    { id: "s2", kind: "shot" as const, shotId: "b", caption: "beta" },
+  ];
+  assert.equal(moveShotBlock(blocks, "a", -1), blocks);
+  assert.equal(moveShotBlock(blocks, "b", 1), blocks);
+  assert.equal(moveShotBlock(blocks, "missing", -1), blocks);
+  const moved = moveShotBlock(blocks, "b", -1);
+  assert.deepEqual(
+    moved.map((block) => (block.kind === "shot" ? block.shotId : block.kind)),
+    ["text", "b", "text", "a"],
+  );
+  assert.equal(moved[0].kind === "text" ? moved[0].text : "", "before");
+  assert.equal(moved[2].kind === "text" ? moved[2].text : "", "between");
+});
+
+test("figure numbers follow export order and change when a shot or host moves", () => {
+  const report = blankReport();
+  const first = report.hosts[0];
+  const second = report.hosts[1];
+  first.ip = "192.0.2.1";
+  first.hostname = "ONE";
+  first.enumerationSteps = [
+    withStepBlocks({ id: "e", text: "", shots: [] }, [
+      { id: "t", kind: "text", text: "scan" },
+      { id: "sa", kind: "shot", shotId: "step-a", caption: "alpha shot" },
+      { id: "sb", kind: "shot", shotId: "step-b", caption: "beta shot" },
+    ]),
+  ];
+  first.shots = [{ id: "proof-a", caption: "proof alpha" }];
+  second.ip = "192.0.2.2";
+  second.hostname = "TWO";
+  second.shots = [{ id: "proof-b", caption: "proof beta" }];
+  assert.deepEqual(
+    reportFigures(report).map((shot) => [shot.id, shot.figure, shot.caption]),
+    [
+      ["step-a", 1, "alpha shot"],
+      ["step-b", 2, "beta shot"],
+      ["proof-a", 3, "proof alpha"],
+      ["proof-b", 4, "proof beta"],
+    ],
+  );
+  assert.equal(figureCaption(3, "proof alpha"), "Figure 3 \u2014 proof alpha");
+  first.enumerationSteps = [
+    withStepBlocks(first.enumerationSteps[0], moveShotBlock(stepBlocks(first.enumerationSteps[0]), "step-b", -1)),
+  ];
+  assert.equal(figureMap(report).get("step-b"), 1);
+  assert.equal(figureMap(report).get("step-a"), 2);
+  report.hosts = moveHost(report.hosts, second.id, -1);
+  assert.equal(figureMap(report).get("proof-b"), 1);
+  assert.equal(figureMap(report).get("step-b"), 2);
+  assert.equal(figureMap(report).get("proof-a"), 4);
+});
+
+test("hosts move and remove inside their group, and complete is opt-in", () => {
+  const report = blankReport();
+  const stand = report.hosts.filter((host) => host.kind === "standalone").map((host) => host.id);
+  assert.equal(moveHost(report.hosts, stand[0], -1), report.hosts);
+  assert.equal(moveHost(report.hosts, stand[2], 1), report.hosts);
+  const moved = moveHost(report.hosts, stand[2], -1);
+  assert.deepEqual(
+    moved.filter((host) => host.kind === "standalone").map((host) => host.id),
+    [stand[0], stand[2], stand[1]],
+  );
+  assert.equal(removeHost(moved, "missing"), moved);
+  const left = removeHost(moved, stand[1]);
+  assert.equal(
+    left.some((host) => host.id === stand[1]),
+    false,
+  );
+  assert.equal(left.length, moved.length - 1);
+
+  const legacy = migrateReport({
+    hosts: [{ id: "standalone-1", kind: "standalone", ip: "192.0.2.8", hostname: "OLD" }],
+  });
+  assert.ok(legacy);
+  assert.equal(legacy.hosts[0].complete, false);
+  assert.equal(legacy.theme, "kerberos");
+  assert.equal(legacy.logoId, "");
+  const marked = migrateReport({
+    theme: "ivory-formal",
+    logoId: "logo-1",
+    hosts: [{ id: "ad-9", kind: "ad", complete: true, hostname: "DC" }],
+  });
+  assert.ok(marked);
+  assert.equal(marked.theme, "ivory-formal");
+  assert.equal(marked.logoId, "logo-1");
+  assert.equal(marked.hosts[0].complete, true);
+  const unknown = migrateReport({
+    theme: "not-a-theme",
+    logoId: "  ",
+    hosts: [{ id: "standalone-1", kind: "standalone", complete: "yes" }],
+  });
+  assert.equal(unknown?.theme, "kerberos");
+  assert.equal(unknown?.logoId, "");
+  assert.equal(unknown?.hosts[0].complete, false);
 });
 
 test("the flags table follows host order and leaves empty proofs visible", () => {

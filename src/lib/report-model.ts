@@ -1,4 +1,5 @@
 import { passRule, POINTS } from "./exam-rules.ts";
+import { DEFAULT_REPORT_THEME, isReportTheme } from "./report-theme.ts";
 
 export type Access = "none" | "local" | "full";
 
@@ -47,6 +48,8 @@ export type HostReport = {
   shots: ShotMeta[];
   /** True once the user picks REACHED. The default of none is not that choice. */
   accessSet?: boolean;
+  /** Editor mark. Empty on reports saved before the flag existed. */
+  complete: boolean;
 };
 
 export type ExamReport = {
@@ -65,6 +68,10 @@ export type ExamReport = {
   rawPoints: string;
   pocAppendix: string;
   hosts: HostReport[];
+  /** Exported report presentation. Older saves load as Kerberos Default. */
+  theme: string;
+  /** IndexedDB id of an optional cover logo. Empty uses the wordmark. */
+  logoId: string;
 };
 
 export type Gap = { level: "miss" | "warn"; text: string };
@@ -97,6 +104,7 @@ export function hostTemplate(kind: HostReport["kind"], id: string): HostReport {
     exploitCode: "",
     exploitChanges: "",
     shots: [],
+    complete: false,
   };
 }
 
@@ -117,6 +125,8 @@ export function blankReport(): ExamReport {
     methodologies: "",
     rawPoints: "",
     pocAppendix: "",
+    theme: DEFAULT_REPORT_THEME,
+    logoId: "",
     hosts: [
       hostTemplate("standalone", "standalone-1"),
       hostTemplate("standalone", "standalone-2"),
@@ -317,7 +327,19 @@ function asHost(value: unknown): HostReport | null {
     exploitChanges: typeof row.exploitChanges === "string" ? row.exploitChanges : "",
     shots: asShots(row.shots),
     accessSet: row.accessSet === true,
+    complete: row.complete === true,
   };
+}
+
+function asTheme(value: unknown): string {
+  return typeof value === "string" && isReportTheme(value) ? value : DEFAULT_REPORT_THEME;
+}
+
+function asLogoId(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const id = value.trim();
+  if (!id || id.length > 80) return "";
+  return id;
 }
 
 /** Read a saved report. Older hosts have no steps; their text and host screenshots stay. */
@@ -356,6 +378,8 @@ export function migrateReport(value: unknown): ExamReport | null {
     methodologies: typeof row.methodologies === "string" ? row.methodologies : "",
     rawPoints: typeof row.rawPoints === "string" ? row.rawPoints : "",
     pocAppendix: typeof row.pocAppendix === "string" ? row.pocAppendix : "",
+    theme: asTheme(row.theme),
+    logoId: asLogoId(row.logoId),
     hosts,
   };
 }
@@ -508,9 +532,81 @@ export function moveStep(steps: WalkStep[], id: string, dir: -1 | 1): WalkStep[]
   return copy;
 }
 
+/** Swap a screenshot with its neighbour. The same array comes back at either end. */
+export function moveShots(shots: ShotMeta[], id: string, dir: -1 | 1): ShotMeta[] {
+  const index = shots.findIndex((shot) => shot.id === id);
+  const next = index + dir;
+  if (index < 0 || next < 0 || next >= shots.length) return shots;
+  const copy = [...shots];
+  [copy[index], copy[next]] = [copy[next], copy[index]];
+  return copy;
+}
+
+/** Move a step screenshot among the other screenshots in that step. Text and code stay put. */
+export function moveShotBlock(blocks: StepBlock[], shotId: string, dir: -1 | 1): StepBlock[] {
+  const indexes: number[] = [];
+  blocks.forEach((block, index) => {
+    if (block.kind === "shot") indexes.push(index);
+  });
+  const pos = blocks.findIndex((block) => block.kind === "shot" && block.shotId === shotId);
+  const at = indexes.indexOf(pos);
+  const nextAt = at + dir;
+  if (at < 0 || nextAt < 0 || nextAt >= indexes.length) return blocks;
+  const copy = [...blocks];
+  const from = indexes[at];
+  const to = indexes[nextAt];
+  [copy[from], copy[to]] = [copy[to], copy[from]];
+  return copy;
+}
+
 /** Steps that have something to read. Blank rows stay in the editor only. */
 export function stepsForExport(steps: WalkStep[]): WalkStep[] {
   return steps.filter((step) => exportBlocks(step).length > 0);
+}
+
+export type NumberedShot = { id: string; caption: string; figure: number };
+
+/** Figure label, separate from the caption the user typed. */
+export function figureCaption(figure: number, caption: string, missing = false): string {
+  const text = caption.trim() || "Proof screenshot.";
+  const note = missing ? " File missing." : "";
+  return `Figure ${figure} \u2014 ${text}${note}`;
+}
+
+/**
+ * Every screenshot in export order: started standalones, then started AD hosts.
+ * Inside a host: enumeration, initial access, privilege escalation, then proof shots.
+ * The number is derived. It is not stored on the shot.
+ */
+export function reportFigures(report: ExamReport): NumberedShot[] {
+  const list: NumberedShot[] = [];
+  const seen = new Set<string>();
+  const started = report.hosts.filter(hostStarted);
+  const ordered = [
+    ...started.filter((host) => host.kind === "standalone"),
+    ...started.filter((host) => host.kind === "ad"),
+  ];
+  function push(id: string, caption: string) {
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    list.push({ id, caption, figure: list.length + 1 });
+  }
+  for (const host of ordered) {
+    const phases = [host.enumerationSteps, host.footholdSteps, host.privescSteps];
+    for (const steps of phases) {
+      for (const step of stepsForExport(steps)) {
+        for (const block of exportBlocks(step)) {
+          if (block.kind === "shot") push(block.shotId, block.caption);
+        }
+      }
+    }
+    for (const shot of host.shots) push(shot.id, shot.caption);
+  }
+  return list;
+}
+
+export function figureMap(report: ExamReport): Map<string, number> {
+  return new Map(reportFigures(report).map((shot) => [shot.id, shot.figure]));
 }
 
 /** Step screenshots in reading order, then the host-level proof list. */
@@ -633,6 +729,11 @@ export function removeShotMeta(host: HostReport, shotId: string): HostReport {
     footholdSteps: stripStepShots(host.footholdSteps, shotId),
     privescSteps: stripStepShots(host.privescSteps, shotId),
   };
+}
+
+export function removeHost(hosts: HostReport[], id: string): HostReport[] {
+  if (!hosts.some((host) => host.id === id)) return hosts;
+  return hosts.filter((host) => host.id !== id);
 }
 
 export function moveHost(hosts: HostReport[], id: string, dir: -1 | 1): HostReport[] {

@@ -1,5 +1,8 @@
+import { BRAND_CONFIDENTIAL, BRAND_NAME, resolveTheme } from "./report-theme.ts";
 import {
   exportBlocks,
+  figureCaption,
+  figureMap,
   flagRows,
   hostKindIndex,
   hostLabel,
@@ -15,6 +18,7 @@ import {
   stepsForExport,
   type ExamReport,
   type HostReport,
+  type ShotMeta,
   type WalkStep,
 } from "./report-model.ts";
 
@@ -27,11 +31,8 @@ function body(text: string, empty = "Not recorded."): string {
   return value || empty;
 }
 
-function figureLines(shots: HostReport["shots"]): string[] {
-  return shots.map(
-    (shot) =>
-      `- Figure (file ${shot.id.slice(0, 8)}): ${shot.caption.trim() || "Proof screenshot."}`,
-  );
+function figureLines(shots: ShotMeta[], numbers: Map<string, number>): string[] {
+  return shots.map((shot) => `- ${figureCaption(numbers.get(shot.id) ?? 0, shot.caption)}`);
 }
 
 function mdFence(code: string, language: string): string {
@@ -49,7 +50,13 @@ function mdLink(title: string, url: string): string {
   return `[${label || safe}](${safe})`;
 }
 
-function phasePart(heading: string, intro: string, steps: WalkStep[], empty: string): string[] {
+function phasePart(
+  heading: string,
+  intro: string,
+  steps: WalkStep[],
+  empty: string,
+  numbers: Map<string, number>,
+): string[] {
   const visible = stepsForExport(steps);
   const lines = [`#### ${heading}`, ""];
   if (intro.trim()) lines.push(intro.trim(), "");
@@ -63,7 +70,10 @@ function phasePart(heading: string, intro: string, steps: WalkStep[], empty: str
         if (label) lines.push(label, "");
         if (block.code.trim()) lines.push(mdFence(block.code, block.language), "");
       } else if (block.kind === "shot") {
-        lines.push(figureLines([{ id: block.shotId, caption: block.caption }]).join("\n"), "");
+        lines.push(
+          figureLines([{ id: block.shotId, caption: block.caption }], numbers).join("\n"),
+          "",
+        );
       } else {
         const link = mdLink(block.title, block.url);
         if (link) lines.push(link, "");
@@ -73,7 +83,12 @@ function phasePart(heading: string, intro: string, steps: WalkStep[], empty: str
   return lines;
 }
 
-function hostPart(report: ExamReport, host: HostReport, number: string): string {
+function hostPart(
+  report: ExamReport,
+  host: HostReport,
+  number: string,
+  numbers: Map<string, number>,
+): string {
   const index = hostKindIndex(report.hosts, host);
   const vuln = [
     host.vulnName.trim() && `Name: ${host.vulnName.trim()}`,
@@ -89,7 +104,7 @@ function hostPart(report: ExamReport, host: HostReport, number: string): string 
   ]
     .filter(Boolean)
     .join("\n\n");
-  const proofLines = figureLines(host.shots);
+  const proofLines = figureLines(host.shots, numbers);
   const proofBlock = proofLines.length
     ? ["##### Proof and other evidence", "", proofLines.join("\n")]
     : hostShotList(host).length
@@ -105,17 +120,25 @@ function hostPart(report: ExamReport, host: HostReport, number: string): string 
       host.enumeration,
       host.enumerationSteps,
       "Not recorded.",
+      numbers,
     ),
     `#### ${number}.2 Vulnerability`,
     "",
     body(vuln),
     "",
-    ...phasePart(`${number}.3 Initial access`, host.foothold, host.footholdSteps, "Not recorded."),
+    ...phasePart(
+      `${number}.3 Initial access`,
+      host.foothold,
+      host.footholdSteps,
+      "Not recorded.",
+      numbers,
+    ),
     ...phasePart(
       `${number}.4 Privilege escalation`,
       host.privesc,
       host.privescSteps,
       privescPlaceholder(host),
+      numbers,
     ),
     `#### ${number}.5 Exploit code`,
     "",
@@ -136,7 +159,9 @@ function hostPart(report: ExamReport, host: HostReport, number: string): string 
 }
 
 export function reportMarkdown(report: ExamReport): string {
+  const numbers = figureMap(report);
   const started = report.hosts.filter(hostStarted);
+  const theme = resolveTheme(report.theme);
   const flags = flagRows(report);
   const flagTable = flags.length
     ? [
@@ -167,6 +192,10 @@ export function reportMarkdown(report: ExamReport): string {
     .concat(report.pocAppendix.trim() ? [report.pocAppendix.trim()] : []);
   return [
     "# OSCP Exam Report",
+    "",
+    BRAND_CONFIDENTIAL,
+    "",
+    `Prepared by ${BRAND_NAME}. Report style: ${theme.name}.`,
     "",
     `**Student:** ${body(report.name)}`,
     `**OSID:** ${normaliseOsid(report.osid)}`,
@@ -199,7 +228,7 @@ export function reportMarkdown(report: ExamReport): string {
     "## 5. Independent challenges",
     "",
     stand.length
-      ? stand.map((host, index) => hostPart(report, host, `5.${index + 1}`)).join("\n\n")
+      ? stand.map((host, index) => hostPart(report, host, `5.${index + 1}`, numbers)).join("\n\n")
       : "No standalone host is included.",
     "",
     "## 6. Active Directory",
@@ -217,7 +246,7 @@ export function reportMarkdown(report: ExamReport): string {
     ),
     "",
     ad.length
-      ? ad.map((host, index) => hostPart(report, host, `6.${index + 2}`)).join("\n\n")
+      ? ad.map((host, index) => hostPart(report, host, `6.${index + 2}`, numbers)).join("\n\n")
       : "No Active Directory host is included.",
     "",
     "## 7. Appendix: proof of concept code",

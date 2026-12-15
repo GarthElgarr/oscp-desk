@@ -365,6 +365,46 @@ test("a backup round-trips code and links, and an older step without blocks stil
   );
 });
 
+test("a backup keeps the theme, the logo, shot order, and complete, and an older file still loads", () => {
+  const { report, shots } = sample();
+  report.theme = "blueprint";
+  report.logoId = "logo-1";
+  report.hosts[0].complete = true;
+  report.hosts[0].shots = [
+    { id: "shot-b", caption: "second" },
+    { id: "shot-1", caption: "local.txt as www-data" },
+  ];
+  const withLogo = new Map(shots);
+  withLogo.set("logo-1", { dataUrl: JPEG, w: 64, h: 32 });
+  withLogo.set("shot-b", { dataUrl: JPEG, w: 20, h: 20 });
+  const raw = serialiseBackup(report, withLogo, 3, WHEN);
+  const parsed = parseBackup(raw);
+  assert.ok(parsed);
+  assert.equal(parsed.report.theme, "blueprint");
+  assert.equal(parsed.report.logoId, "logo-1");
+  assert.equal(parsed.report.hosts[0].complete, true);
+  assert.deepEqual(
+    parsed.report.hosts[0].shots.map((shot) => shot.id),
+    ["shot-b", "shot-1"],
+  );
+  assert.deepEqual(parsed.shots["logo-1"], { dataUrl: JPEG, w: 64, h: 32 });
+  assert.equal(backupContentKey(parsed.report, parsed.shots), backupContentKey(report, withLogo));
+
+  const old = JSON.parse(raw) as {
+    report: { theme?: string; logoId?: string; hosts: Array<Record<string, unknown>> };
+  };
+  delete old.report.theme;
+  delete old.report.logoId;
+  for (const host of old.report.hosts) delete host.complete;
+  const restored = parseBackup(JSON.stringify(old));
+  assert.ok(restored);
+  assert.equal(restored.report.theme, "kerberos");
+  assert.equal(restored.report.logoId, "");
+  assert.equal(restored.report.hosts[0].complete, false);
+  assert.equal(restored.report.hosts[0].shots[0].caption, "second");
+  assert.equal(restored.report.hosts[0].ip, "192.0.2.10");
+});
+
 test("browser backups keep the newest copies only", () => {
   assert.deepEqual(versionsToDrop([1, 2, 3, 4, 5], 3), [1, 2]);
   assert.deepEqual(versionsToDrop([5, 1, 5, 2], FALLBACK_BACKUP_CAP), []);

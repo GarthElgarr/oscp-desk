@@ -231,6 +231,7 @@ function referencedShotIds(report: ExamReport): string[] {
       ids.push(shot.id);
     }
   }
+  if (report.logoId && !seen.has(report.logoId)) ids.push(report.logoId);
   return ids;
 }
 
