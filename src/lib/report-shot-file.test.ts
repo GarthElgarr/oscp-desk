@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   FOLDER_PICKER_FALLBACK,
   SCREEN_CAPTURE_UNSUPPORTED,
+  SCREENSHOT_CROP_CANCELLED,
   captureFailureMessage,
   directoryStep,
   isDirectoryHandle,
@@ -76,4 +77,6 @@ test("cancelling the screen picker is a friendly error", () => {
   assert.equal(captureFailureMessage(aborted), "Screen capture was cancelled.");
   assert.equal(captureFailureMessage(new Error(SCREEN_CAPTURE_UNSUPPORTED)), SCREEN_CAPTURE_UNSUPPORTED);
   assert.equal(captureFailureMessage("nope"), "Could not capture the screen.");
+  assert.match(SCREENSHOT_CROP_CANCELLED, /cancelled/);
+  assert.match(SCREENSHOT_CROP_CANCELLED, /No screenshot was added/);
 });
