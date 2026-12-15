@@ -3,7 +3,7 @@ import test from "node:test";
 import { buildReportPdf } from "./report-pdf.ts";
 import { reportHtml } from "./report-html.ts";
 import { reportMarkdown } from "./report-md.ts";
-import { pdfColor, REPORT_THEMES } from "./report-theme.ts";
+import { pdfColor, REPORT_THEMES, resolveTheme } from "./report-theme.ts";
 import {
   blankReport,
   figureMap,
@@ -417,9 +417,50 @@ test("export figure labels match the editor order after a proof shot moves", () 
   assert.match(pdf, /confidential/);
 });
 
+function channel(hex: string, shift: number): number {
+  const raw = Number.parseInt(hex.slice(1), 16);
+  const value = ((raw >> shift) & 255) / 255;
+  return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+}
+
+function contrast(a: string, b: string): number {
+  const rel = (hex: string) => 0.2126 * channel(hex, 16) + 0.7152 * channel(hex, 8) + 0.0722 * channel(hex, 0);
+  const hi = Math.max(rel(a), rel(b));
+  const lo = Math.min(rel(a), rel(b));
+  return (hi + 0.05) / (lo + 0.05);
+}
+
 test("a theme and a logo change the exported report and stay readable", () => {
   assert.equal(REPORT_THEMES.length, 20);
   assert.equal(new Set(REPORT_THEMES.map((theme) => theme.id)).size, 20);
+  const pro = REPORT_THEMES.filter((theme) => theme.kind === "pro");
+  const hacker = REPORT_THEMES.filter((theme) => theme.kind === "hacker");
+  assert.deepEqual(
+    pro.map((theme) => theme.id),
+    ["kerberos", "classic-navy", "ivory-formal", "slate-minimal"],
+  );
+  assert.ok(hacker.length > pro.length);
+  for (const theme of REPORT_THEMES) {
+    assert.ok(contrast(theme.ink, theme.paper) >= 7, `${theme.id} body`);
+    assert.ok(contrast(theme.ink, theme.codeBg) >= 7, `${theme.id} prose`);
+    assert.ok(contrast(theme.accent, theme.paper) >= 4.5, `${theme.id} accent`);
+    assert.ok(contrast(theme.bandInk, theme.band) >= 4.5, `${theme.id} cover`);
+    assert.ok(contrast(theme.codeInk, theme.codeBg) >= 7, `${theme.id} code`);
+    assert.ok(contrast(theme.codeInk, theme.paper) >= 7, `${theme.id} code on paper`);
+    if (theme.table === "band") assert.ok(contrast(theme.accentInk, theme.accent) >= 4.5, `${theme.id} table`);
+  }
+  for (const theme of pro) {
+    assert.equal(theme.effect, "none");
+    assert.equal(theme.marker, "plain");
+  }
+  for (const theme of hacker) {
+    assert.equal(theme.headingFont, "mono");
+    assert.equal(theme.bodyFont, "sans");
+    assert.equal(theme.marker, "prompt");
+    assert.notEqual(theme.effect, "none");
+  }
+  assert.equal(resolveTheme("blueprint").id, "kerberos");
+  assert.equal(resolveTheme("matrix-phosphor").kind, "hacker");
   const report = blankReport();
   report.osid = "OS-12345";
   report.hosts[0].ip = "192.0.2.40";
@@ -429,6 +470,9 @@ test("a theme and a logo change the exported report and stay readable", () => {
   const files = new Map([["logo-1", { dataUrl: logo, w: 80, h: 40 }]]);
   const html = reportHtml(report, files);
   assert.match(html, /data-theme="ivory-formal"/);
+  assert.match(html, /data-kind="pro"/);
+  assert.match(html, /effect-none/);
+  assert.match(html, /marker-plain/);
   assert.match(html, /class="logo"/);
   assert.match(html, new RegExp(REPORT_THEMES.find((theme) => theme.id === "ivory-formal")?.accent ?? "missing"));
   assert.equal(html.includes("class=\"wordmark"), false);
@@ -448,4 +492,22 @@ test("a theme and a logo change the exported report and stay readable", () => {
   const kerberos = Buffer.from(buildReportPdf(plain, new Map())).toString("latin1");
   assert.equal(kerberos.includes(accent), false);
   assert.match(kerberos, /Helvetica-Bold/);
+  assert.equal(kerberos.includes("Courier-Bold"), false);
+  const terminal = blankReport();
+  terminal.hosts[0].ip = "192.0.2.40";
+  terminal.theme = "matrix-phosphor";
+  const terminalHtml = reportHtml(terminal, new Map());
+  assert.match(terminalHtml, /data-theme="matrix-phosphor"/);
+  assert.match(terminalHtml, /data-kind="hacker"/);
+  assert.match(terminalHtml, /effect-scanline/);
+  assert.match(terminalHtml, /marker-prompt/);
+  assert.match(terminalHtml, /h1, h2, h3, h4, h5 \{[^}]*Consolas/);
+  assert.match(terminalHtml, /content: "> "/);
+  const terminalPdf = Buffer.from(buildReportPdf(terminal, new Map())).toString("latin1");
+  assert.match(terminalPdf, /Courier-Bold/);
+  assert.match(terminalPdf, /> 1\. Introduction/);
+  const terminalMd = reportMarkdown(terminal);
+  assert.match(terminalMd, /Report style: Matrix Phosphor/);
+  assert.match(terminalMd, /## 1\. Introduction/);
+  assert.equal(terminalMd.includes("> 1. Introduction"), false);
 });

@@ -144,6 +144,18 @@ function validJpeg(shot: JpegShot | undefined): shot is JpegShot {
   );
 }
 
+function mixPdf(hex: string, toward: string, towardShare: number): string {
+  const parts = (value: string) => {
+    const n = Number.parseInt(value.replace("#", ""), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  const from = parts(hex);
+  const to = parts(toward);
+  return from
+    .map((channel, index) => ((channel * (1 - towardShare) + to[index] * towardShare) / 255).toFixed(3))
+    .join(" ");
+}
+
 export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>): Uint8Array {
   const theme = resolveTheme(report.theme);
   const numbers = figureMap(report);
@@ -160,8 +172,31 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
   const accentInk = pdfColor(theme.accentInk);
   const logo = report.logoId ? shots.get(report.logoId) : undefined;
   const logoOk = validJpeg(logo);
+  const captionFont: Font = theme.kind === "hacker" ? "F3" : "F1";
+  const captionMono = theme.kind === "hacker";
   const pages: Page[] = [];
   let y = 0;
+
+  function decor(target: Page, x: number, bottom: number, w: number, h: number, ground: string) {
+    if (theme.effect === "none" || w < 12 || h < 12) return;
+    const stroke = mixPdf(theme.accent, ground, 0.82);
+    const cmds = [`${stroke} RG`, "0.35 w"];
+    const top = bottom + h;
+    if (theme.effect === "scanline") {
+      for (let row = bottom + 6; row < top - 2; row += 6) {
+        cmds.push(`${x.toFixed(2)} ${row.toFixed(2)} m ${(x + w).toFixed(2)} ${row.toFixed(2)} l S`);
+      }
+    } else {
+      const step = 18;
+      for (let row = bottom + step; row < top - 2; row += step) {
+        cmds.push(`${x.toFixed(2)} ${row.toFixed(2)} m ${(x + w).toFixed(2)} ${row.toFixed(2)} l S`);
+      }
+      for (let col = x + step; col < x + w - 2; col += step) {
+        cmds.push(`${col.toFixed(2)} ${bottom.toFixed(2)} m ${col.toFixed(2)} ${top.toFixed(2)} l S`);
+      }
+    }
+    target.cmds.push(...cmds);
+  }
 
   function page(): Page {
     const next: Page = { cmds: [], images: [], links: [] };
@@ -172,6 +207,7 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
     if (theme.chrome === "band") {
       next.cmds.push(`${band} rg`, `0 796 ${PAGE_W} 46 re f`);
     }
+    decor(next, 0, 798, PAGE_W, 44, theme.chrome === "band" ? theme.band : theme.paper);
     let textX = LEFT;
     if (logoOk && logo) {
       const mark = 14;
@@ -193,6 +229,7 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
     const pageLabel = `Page ${n}`;
     const pageW = textWidth(pageLabel, 9, false);
     if (theme.chrome === "band") next.cmds.push(`${band} rg`, `0 0 ${PAGE_W} 42 re f`);
+    decor(next, 0, 0, PAGE_W, 40, theme.chrome === "band" ? theme.band : theme.paper);
     next.cmds.push(`${headerColor} rg`, "BT", "/F1 8 Tf", `1 0 0 1 ${LEFT} 28 Tm`, `${pdfString(BRAND_CONFIDENTIAL)} Tj`, "ET");
     next.cmds.push(`${headerColor} rg`, "BT", "/F1 8 Tf", `1 0 0 1 ${(RIGHT - pageW).toFixed(2)} 28 Tm`, `${pdfString(pageLabel)} Tj`, "ET");
     if (theme.chrome === "line" || theme.chrome === "double") {
@@ -240,9 +277,11 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
   }
 
   function heading(text: string, size: number, before: number) {
+    const shown = theme.marker === "prompt" && size >= 16 ? `> ${text}` : text;
+    const mono = theme.headingFont === "mono";
     need(before + size + 16);
     gap(before);
-    line(text, "F2", size, false, size >= 16 ? accent : ink);
+    line(shown, "F2", size, mono, size >= 16 ? accent : ink);
     if (size >= 16 && theme.headingRule !== "none") {
       const ruleY = y + 2;
       cur().cmds.push(
@@ -399,7 +438,7 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
       missingFigure(caption, figure);
       return;
     }
-    const captionRows = wrap(label, 9, false, CONTENT_W);
+    const captionRows = wrap(label, 9, captionMono, CONTENT_W);
     const kept = Math.min(8, Math.max(1, captionRows.length));
     const captionH = 4 + kept * 13 + 6;
     const maxH = Math.min(360, Math.max(120, 734 - captionH));
@@ -418,7 +457,7 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
     const x = LEFT + Math.max(0, (CONTENT_W - dw) / 2);
     cur().images.push({ name, jpeg: shot.jpeg, w: iw, h: ih, ref: 0 });
     cur().cmds.push("q", `${dw.toFixed(2)} 0 0 ${dh.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm`, `/${name} Do`, "Q");
-    const rows = wrap(label, 9, false, CONTENT_W);
+    const rows = wrap(label, 9, captionMono, CONTENT_W);
     gap(4);
     if (theme.caption === "rule") {
       cur().cmds.push(`${accent} rg`, `${LEFT} ${(y - 2).toFixed(2)} 2 12 re f`);
@@ -427,16 +466,16 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
       y -= 9;
       if (row) {
         const inset = theme.caption === "rule" ? LEFT + 8 : LEFT;
-        cur().cmds.push(`${muted} rg`, "BT", "/F1 9 Tf", `1 0 0 1 ${inset} ${y.toFixed(2)} Tm`, `${pdfString(row)} Tj`, "ET");
+        cur().cmds.push(`${muted} rg`, "BT", `/${captionFont} 9 Tf`, `1 0 0 1 ${inset} ${y.toFixed(2)} Tm`, `${pdfString(row)} Tj`, "ET");
       }
       y -= 4;
     }
     gap(6);
-    for (const row of rows.slice(8)) line(row, "F1", 9, false, muted);
+    for (const row of rows.slice(8)) line(row, captionFont, 9, captionMono, muted);
   }
 
   function missingFigure(caption: string, figure: number) {
-    line(figureCaption(figure, caption, true), "F1", 9, false, muted);
+    line(figureCaption(figure, caption, true), captionFont, 9, captionMono, muted);
     gap(6);
   }
 
@@ -461,7 +500,7 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
         if (block.kind === "text") prose(block.text, "");
         else if (block.kind === "code") {
           const head = [block.label.trim(), block.language.trim()].filter(Boolean).join(" · ");
-          if (head) line(head, "F1", 9, false, "0.25 0.25 0.25");
+          if (head) line(head, theme.kind === "hacker" ? "F3" : "F1", 9, theme.kind === "hacker", "0.25 0.25 0.25");
           if (block.code.trim()) prose(block.code, "");
         } else if (block.kind === "shot") shotLine(block.shotId, block.caption);
         else linkLine(block.title, block.url);
@@ -499,7 +538,8 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
 
   function coverLine(text: string, font: Font, size: number, color: string, center: boolean) {
     const shown = normalize(text);
-    const width = textWidth(shown, size, false);
+    const mono = font === "F3" || (font === "F2" && theme.headingFont === "mono");
+    const width = textWidth(shown, size, mono);
     const x = center ? LEFT + Math.max(0, (CONTENT_W - width) / 2) : LEFT;
     need(size + 8);
     y -= size;
@@ -537,7 +577,12 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
   if (theme.cover === "band") {
     const top = y + 18;
     const height = 300;
-    cur().cmds.push(`${band} rg`, `${LEFT - 12} ${(top - height).toFixed(2)} ${CONTENT_W + 24} ${height} re f`);
+    const bottom = top - height;
+    cur().cmds.push(`${band} rg`, `${LEFT - 12} ${bottom.toFixed(2)} ${CONTENT_W + 24} ${height} re f`);
+    decor(cur(), LEFT - 12, bottom, CONTENT_W + 24, height, theme.band);
+  } else if (theme.effect !== "none") {
+    const height = 170;
+    decor(cur(), LEFT, y - height, CONTENT_W, height, theme.paper);
   }
   if (theme.cover === "rule") {
     cur().cmds.push(`${accent} rg`, `${LEFT - 10} ${(y - 150).toFixed(2)} 3 158 re f`);
@@ -551,7 +596,7 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
   const coverInk = theme.cover === "band" ? bandInk : ink;
   const coverMuted = theme.cover === "band" ? bandInk : muted;
   const centered = theme.cover === "centered";
-  coverLine(BRAND_KICKER, "F1", 11, coverMuted, centered);
+  coverLine(BRAND_KICKER, theme.headingFont === "mono" ? "F3" : "F1", 11, coverMuted, centered);
   coverLine("OSCP Exam Report", "F2", 22, coverInk, centered);
   gap(10);
   meta("Student", report.name);

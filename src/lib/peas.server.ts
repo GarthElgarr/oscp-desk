@@ -114,7 +114,7 @@ async function one(root: string, item: StandardUpload, force: boolean, cache: Ma
     if ("error" in found) return found.error;
     const response = await fetch(found.url, { redirect: "follow", signal: AbortSignal.timeout(120_000) });
     if (!response.ok) return `${item.name}: the download returned ${response.status}`;
-    if (!peasHostOk(response.url)) return `${item.name}: the download left GitHub, so it was not saved`;
+    if (!peasHostOk(response.url)) return `${item.name}: the download left an allowed host, so it was not saved`;
     const downloaded = Buffer.from(await response.arrayBuffer());
     const head = downloaded.subarray(0, 80);
     const text = head.toString("latin1").toLowerCase();

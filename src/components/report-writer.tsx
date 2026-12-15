@@ -1158,7 +1158,8 @@ export function ReportWriter() {
         <div className="rounded-lg border border-border bg-bg px-3 py-3">
           <p className="font-mono text-xs tracking-wide text-muted">REPORT STYLE</p>
           <p className="mt-1 text-xs text-muted">
-            Kerberos Security on the preview and the exported report. The editor stays as it is.
+            Kerberos Security on the preview and the exported report. Professional is the formal set.
+            Terminal themes use a mono heading and a cover accent. The editor stays as it is.
           </p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <Field label="THEME">
@@ -1167,11 +1168,20 @@ export function ReportWriter() {
                 value={resolveTheme(report.theme).id}
                 onChange={(event) => patch({ theme: event.target.value })}
               >
-                {REPORT_THEMES.map((theme) => (
-                  <option key={theme.id} value={theme.id}>
-                    {theme.name}
-                  </option>
-                ))}
+                <optgroup label="Professional">
+                  {REPORT_THEMES.filter((theme) => theme.kind === "pro").map((theme) => (
+                    <option key={theme.id} value={theme.id}>
+                      {theme.name}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Terminal">
+                  {REPORT_THEMES.filter((theme) => theme.kind === "hacker").map((theme) => (
+                    <option key={theme.id} value={theme.id}>
+                      {theme.name}
+                    </option>
+                  ))}
+                </optgroup>
               </select>
             </Field>
             <Field

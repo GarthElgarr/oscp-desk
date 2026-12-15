@@ -7,6 +7,7 @@ test("a transfer file picks the target operating system from its extension", () 
   assert.equal(transferOsForFile("pspy64"), "linux");
   assert.equal(transferOsForFile("enum.py"), "linux");
   assert.equal(transferOsForFile("winPEAS.exe"), "windows");
+  assert.equal(transferOsForFile("accesschk.exe"), "windows");
   assert.equal(transferOsForFile("Get-Info.ps1"), "windows");
   assert.equal(transferOsForFile("seatbelt.dll"), "windows");
   assert.equal(transferOsForFile("run.bat"), "windows");

@@ -11,6 +11,11 @@ export const STANDARD_UPLOADS = [
     url: "https://github.com/peass-ng/PEASS-ng/releases/latest/download/winPEASx64.exe",
   },
   {
+    name: "accesschk.exe",
+    pack: "raw",
+    url: "https://live.sysinternals.com/accesschk.exe",
+  },
+  {
     name: "chisel",
     pack: "gzip",
     repo: "jpillora/chisel",
@@ -48,12 +53,21 @@ export const STANDARD_UPLOADS = [
 
 export type StandardUpload = (typeof STANDARD_UPLOADS)[number];
 
+const PEAS_HOSTS = new Set([
+  "github.com",
+  "objects.githubusercontent.com",
+  "release-assets.githubusercontent.com",
+  "api.github.com",
+  "live.sysinternals.com",
+  "download.sysinternals.com",
+]);
+
+/** GitHub release hosts, plus the two Microsoft Sysinternals hosts. https only. */
 export function peasHostOk(url: string): boolean {
   try {
     const parsed = new URL(url);
     if (parsed.protocol !== "https:") return false;
-    const host = parsed.hostname;
-    return host === "github.com" || host === "objects.githubusercontent.com" || host === "release-assets.githubusercontent.com" || host === "api.github.com";
+    return PEAS_HOSTS.has(parsed.hostname);
   } catch {
     return false;
   }

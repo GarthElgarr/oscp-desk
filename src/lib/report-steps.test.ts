@@ -438,6 +438,11 @@ test("hosts move and remove inside their group, and complete is opt-in", () => {
   assert.equal(unknown?.theme, "kerberos");
   assert.equal(unknown?.logoId, "");
   assert.equal(unknown?.hosts[0].complete, false);
+  const retired = migrateReport({
+    theme: "blueprint",
+    hosts: [{ id: "standalone-1", kind: "standalone" }],
+  });
+  assert.equal(retired?.theme, "kerberos");
 });
 
 test("the flags table follows host order and leaves empty proofs visible", () => {
