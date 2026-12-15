@@ -1,7 +1,9 @@
+import { pdfFlavorLabel } from "./report-theme-flavor.ts";
 import {
   BRAND_CONFIDENTIAL,
   BRAND_KICKER,
   BRAND_NAME,
+  headingMarker,
   pdfBodyFont,
   pdfColor,
   pdfHeadingFont,
@@ -285,24 +287,39 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
   let y = 0;
 
   function decor(target: Page, x: number, bottom: number, w: number, h: number, ground: string) {
-    if (theme.effect === "none" || w < 12 || h < 12) return;
-    const stroke = mixPdf(theme.accent, ground, 0.82);
-    const cmds = [`${stroke} RG`, "0.35 w"];
+    if (w < 12 || h < 12) return;
     const top = bottom + h;
     if (theme.effect === "scanline") {
+      const stroke = mixPdf(theme.accent, ground, 0.82);
+      const cmds = [`${stroke} RG`, "0.35 w"];
       for (let row = bottom + 6; row < top - 2; row += 6) {
         cmds.push(`${x.toFixed(2)} ${row.toFixed(2)} m ${(x + w).toFixed(2)} ${row.toFixed(2)} l S`);
       }
-    } else {
-      const step = 18;
+      target.cmds.push(...cmds);
+      return;
+    }
+    if (theme.effect === "grid" || theme.effect === "hex") {
+      const stroke = mixPdf(theme.accent, ground, 0.82);
+      const cmds = [`${stroke} RG`, "0.35 w"];
+      const step = theme.effect === "hex" ? 24 : 18;
       for (let row = bottom + step; row < top - 2; row += step) {
         cmds.push(`${x.toFixed(2)} ${row.toFixed(2)} m ${(x + w).toFixed(2)} ${row.toFixed(2)} l S`);
       }
       for (let col = x + step; col < x + w - 2; col += step) {
         cmds.push(`${col.toFixed(2)} ${bottom.toFixed(2)} m ${col.toFixed(2)} ${top.toFixed(2)} l S`);
       }
+      target.cmds.push(...cmds);
+      return;
     }
-    target.cmds.push(...cmds);
+    if (theme.effect === "slash" && h >= 80) {
+      const stroke = mixPdf(theme.ink, ground, 0.72);
+      const cmds = [`${stroke} RG`, "0.5 w"];
+      for (let i = 1; i <= 4; i += 1) {
+        const x1 = x + (w * i) / 5;
+        cmds.push(`${x1.toFixed(2)} ${bottom.toFixed(2)} m ${(x1 + h * 0.35).toFixed(2)} ${top.toFixed(2)} l S`);
+      }
+      target.cmds.push(...cmds);
+    }
   }
 
   function page(): Page {
@@ -384,7 +401,8 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
   }
 
   function heading(text: string, size: number, before: number) {
-    const shown = theme.marker === "prompt" && size >= 16 ? `> ${text}` : text;
+    const prefix = theme.marker !== "plain" && size >= 12 ? headingMarker(theme.marker) : "";
+    const shown = `${prefix}${text}`;
     const mono = theme.headingFont === "mono";
     need(before + size + 16);
     gap(before);
@@ -407,6 +425,7 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
     const body = text.trim() || empty;
     if (!body) return;
     const lines = wrap(body, 9, true, CONTENT_W - 16);
+    const glyph = theme.kind === "hacker" ? pdfColor(theme.codeInk) : ink;
     let index = 0;
     while (index < lines.length) {
       if (y - 24 < 52) page();
@@ -420,17 +439,36 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
       }
       if (theme.code === "bar") {
         cur().cmds.push(`${accent} rg`, `${LEFT} ${bottom.toFixed(2)} 3 ${height.toFixed(2)} re f`);
+      } else if (theme.code === "alert") {
+        cur().cmds.push(`${accent} rg`, `${LEFT} ${bottom.toFixed(2)} 7 ${height.toFixed(2)} re f`);
+      } else if (theme.code === "window") {
+        cur().cmds.push(`${accent} RG`, "1.3 w", `${LEFT} ${bottom.toFixed(2)} ${CONTENT_W} ${height.toFixed(2)} re S`);
+        cur().cmds.push("0.5 w", `${(LEFT + 3).toFixed(2)} ${(bottom + 3).toFixed(2)} ${(CONTENT_W - 6).toFixed(2)} ${(height - 6).toFixed(2)} re S`);
+      } else if (theme.code === "crt") {
+        cur().cmds.push(`${accent} RG`, "1.6 w", `${LEFT} ${bottom.toFixed(2)} ${CONTENT_W} ${height.toFixed(2)} re S`);
+      } else if (theme.code === "pane") {
+        cur().cmds.push(`${accent} RG`, "0.6 w", `${LEFT} ${bottom.toFixed(2)} ${CONTENT_W} ${height.toFixed(2)} re S`);
       } else {
         cur().cmds.push(`${tableLine} RG`, "0.4 w", `${LEFT} ${bottom.toFixed(2)} ${CONTENT_W} ${height.toFixed(2)} re S`);
       }
       slice.forEach((row, rowIndex) => {
         if (!row) return;
         const baseline = top - 14 - rowIndex * 12;
-        cur().cmds.push(`${ink} rg`, "BT", "/F3 9 Tf", `1 0 0 1 ${LEFT + 8} ${baseline.toFixed(2)} Tm`, `${pdfString(row)} Tj`, "ET");
+        cur().cmds.push(`${glyph} rg`, "BT", "/F3 9 Tf", `1 0 0 1 ${LEFT + 8} ${baseline.toFixed(2)} Tm`, `${pdfString(row)} Tj`, "ET");
       });
       y = bottom - 8;
       index += slice.length;
     }
+  }
+
+  function bodyCopy(text: string, empty: string) {
+    if (theme.kind !== "hacker") {
+      prose(text, empty);
+      return;
+    }
+    const body = text.trim() || empty;
+    if (!body) return;
+    paragraph(body, "F1", 11, theme.bodyFont === "mono", 15);
   }
 
   function paintFence(info: string, text: string) {
@@ -550,7 +588,8 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
   }
 
   function meta(label: string, value: string) {
-    const color = theme.cover === "band" ? bandInk : ink;
+    const onSlab = theme.cover === "band" || theme.cover === "crt" || theme.cover === "inverse" || theme.cover === "window";
+    const color = onSlab ? bandInk : ink;
     const rows = wrap(value.trim() || "Not recorded", 11, false, CONTENT_W - 110);
     for (let i = 0; i < rows.length; i += 1) {
       need(16);
@@ -563,27 +602,32 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
   }
 
   function wrapTable(header: string[], rows: string[][], cols: number[]) {
-    function paint(cells: string[], headerRow: boolean) {
+    function paint(cells: string[], headerRow: boolean, rowIndex: number) {
       const wrapped = cells.map((cell, index) =>
-        wrap(cell, 8, false, Math.max(8, cols[index] - 8)),
+        wrap(cell, 8, theme.table === "ascii", Math.max(8, cols[index] - 8)),
       );
       const lines = Math.max(1, ...wrapped.map((item) => item.length));
       const rowH = lines * 11 + 8;
       need(rowH + 2);
       y -= rowH;
-      const headerFill = theme.table === "band" ? accent : tableHead;
-      const headerInk = theme.table === "band" ? accentInk : ink;
+      const neon = theme.table === "band" || theme.table === "neon";
+      const headerFill = neon ? accent : tableHead;
+      const headerInk = neon ? accentInk : ink;
+      if (theme.table === "zebra" && !headerRow && rowIndex % 2 === 1) {
+        cur().cmds.push(`${tableHead} rg`, `${LEFT} ${y.toFixed(2)} ${CONTENT_W} ${rowH.toFixed(2)} re f`);
+      }
       if (headerRow || theme.table !== "open") {
         if (headerRow) {
           cur().cmds.push(`${headerFill} rg`, `${LEFT} ${y.toFixed(2)} ${CONTENT_W} ${rowH.toFixed(2)} re f`);
         }
       }
+      const heavy = theme.table === "ascii" ? "1.1 w" : "0.4 w";
       if (theme.table === "open") {
         cur().cmds.push(`${tableLine} RG`, "0.4 w", `${LEFT} ${y.toFixed(2)} m ${RIGHT} ${y.toFixed(2)} l S`);
       } else {
         cur().cmds.push(
-          `${tableLine} RG`,
-          "0.4 w",
+          `${theme.table === "ascii" ? ink : tableLine} RG`,
+          heavy,
           `${LEFT} ${y.toFixed(2)} ${CONTENT_W} ${rowH.toFixed(2)} re S`,
         );
         let edge = LEFT;
@@ -597,7 +641,7 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
         cellLines.forEach((row, lineIndex) => {
           if (!row) return;
           const baseline = y + rowH - 12 - lineIndex * 11;
-          const font: Font = headerRow ? "F2" : "F1";
+          const font: Font = theme.table === "ascii" ? "F3" : headerRow ? "F2" : "F1";
           cur().cmds.push(
             `${headerRow ? headerInk : ink} rg`,
             "BT",
@@ -610,8 +654,8 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
         x += cols[index];
       });
     }
-    paint(header, true);
-    for (const row of rows) paint(row, false);
+    paint(header, true, 0);
+    rows.forEach((row, index) => paint(row, false, index));
     gap(8);
   }
 
@@ -685,6 +729,9 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
     if (theme.caption === "rule") {
       cur().cmds.push(`${accent} rg`, `${LEFT} ${(y - 2).toFixed(2)} 2 12 re f`);
     }
+    if (theme.caption === "dots") {
+      cur().cmds.push(`${accent} RG`, "[1 1.6] 0 d", "0.8 w", `${LEFT} ${(y - 1).toFixed(2)} m ${RIGHT} ${(y - 1).toFixed(2)} l S`, "[] 0 d");
+    }
     for (const row of rows.slice(0, 8)) {
       y -= 9;
       if (row) {
@@ -715,15 +762,15 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
   function phase(numberTitle: string, intro: string, steps: WalkStep[], empty: string) {
     heading(numberTitle, 12, 8);
     const visible = stepsForExport(steps);
-    if (intro.trim()) prose(intro, "");
-    else if (!visible.length) prose("", empty);
+    if (intro.trim()) bodyCopy(intro, "");
+    else if (!visible.length) bodyCopy("", empty);
     visible.forEach((step, index) => {
       heading(`Step ${index + 1}`, 11, 6);
       for (const block of exportBlocks(step)) {
         if (block.kind === "text") paintText(block.text);
         else if (block.kind === "code") {
           const head = [block.label.trim(), block.language.trim()].filter(Boolean).join(" · ");
-          if (head) line(head, theme.kind === "hacker" ? "F3" : "F1", 9, theme.kind === "hacker", "0.25 0.25 0.25");
+          if (head) line(head, theme.kind === "hacker" ? "F3" : "F1", 9, theme.kind === "hacker", theme.kind === "hacker" ? muted : "0.25 0.25 0.25");
           if (block.code.trim()) prose(block.code, "");
         } else if (block.kind === "shot") shotLine(block.shotId, block.caption);
         else linkLine(block.title, block.url);
@@ -734,10 +781,10 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
   function hostBlock(host: HostReport, number: string) {
     const index = hostKindIndex(report.hosts, host);
     heading(`${number} ${hostTitle(host, index)}`, 13, 12);
-    paragraph(`Reached: ${reachedLabel(host)}.`, "F1", 11, false, 14);
+    paragraph(`Reached: ${reachedLabel(host)}.`, "F1", 11, theme.bodyFont === "mono", 14);
     phase(`${number}.1 Service enumeration`, host.enumeration, host.enumerationSteps, "Not recorded.");
     heading(`${number}.2 Vulnerability`, 12, 8);
-    prose(
+    bodyCopy(
       [host.vulnName.trim() && `Name: ${host.vulnName.trim()}`, host.severity.trim() && `Severity: ${host.severity.trim()}`, host.vulnExplanation.trim()].filter(Boolean).join("\n"),
       "Not recorded.",
     );
@@ -749,7 +796,7 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
       "Not recorded.",
     );
     heading(`${number}.6 Fix`, 12, 8);
-    prose(host.fix, "Not recorded.");
+    bodyCopy(host.fix, "Not recorded.");
     heading(`${number}.7 Proof`, 12, 8);
     paragraph(`local.txt: ${host.localFlag.trim() || "Not obtained."}`, "F1", 11, false, 14);
     paragraph(`proof.txt: ${host.proofFlag.trim() || "Not obtained."}`, "F1", 11, false, 14);
@@ -803,7 +850,28 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
     const bottom = top - height;
     cur().cmds.push(`${band} rg`, `${LEFT - 12} ${bottom.toFixed(2)} ${CONTENT_W + 24} ${height} re f`);
     decor(cur(), LEFT - 12, bottom, CONTENT_W + 24, height, theme.band);
-  } else if (theme.effect !== "none") {
+  } else if (theme.cover === "crt" || theme.cover === "inverse" || theme.cover === "window") {
+    const height = theme.cover === "inverse" ? 280 : 320;
+    const top = y + 18;
+    const bottom = top - height;
+    cur().cmds.push(`${band} rg`, `${LEFT - 12} ${bottom.toFixed(2)} ${CONTENT_W + 24} ${height} re f`);
+    if (theme.cover === "crt") {
+      cur().cmds.push("0.173 0.157 0.141 RG", "6 w", `${LEFT - 12} ${bottom.toFixed(2)} ${CONTENT_W + 24} ${height} re S`);
+    }
+    if (theme.cover === "window") {
+      const barBottom = top - 16;
+      cur().cmds.push(`0.145 0.145 0.145 rg`, `${LEFT - 12} ${barBottom.toFixed(2)} ${CONTENT_W + 24} 16 re f`);
+      const label = (theme.ornament || "tty").replace(/[^\x20-\x7e]/g, "");
+      cur().cmds.push(`${bandInk} rg`, "BT", "/F3 8 Tf", `1 0 0 1 ${LEFT.toFixed(2)} ${(barBottom + 4).toFixed(2)} Tm`, `${pdfString(`o  o  o   ${label}`)} Tj`, "ET");
+      y -= 18;
+    }
+    if (theme.effect === "scanline" || theme.effect === "grid" || theme.effect === "hex" || theme.effect === "slash") {
+      decor(cur(), LEFT - 12, bottom, CONTENT_W + 24, height, theme.band);
+    }
+    if (theme.cover === "inverse") {
+      cur().cmds.push(`${accent} rg`, `${LEFT - 12} ${bottom.toFixed(2)} ${CONTENT_W + 24} 6 re f`);
+    }
+  } else if (theme.effect === "scanline" || theme.effect === "grid" || theme.effect === "hex" || theme.effect === "slash") {
     const height = 170;
     decor(cur(), LEFT, y - height, CONTENT_W, height, theme.paper);
   }
@@ -815,9 +883,30 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
     cur().cmds.push(`${LEFT} ${(y - 3).toFixed(2)} m ${RIGHT} ${(y - 3).toFixed(2)} l S`);
     y -= 16;
   }
+  if (theme.cover === "frame") {
+    cur().cmds.push(`${accent} RG`, "2 w", `${LEFT - 6} ${(y - 230).toFixed(2)} ${CONTENT_W + 12} 246 re S`);
+    cur().cmds.push("0.7 w", `${LEFT - 12} ${(y - 236).toFixed(2)} ${CONTENT_W + 24} 258 re S`);
+  }
+  if (theme.cover === "slash") {
+    const top = y + 12;
+    const bottom = y - 210;
+    cur().cmds.push(`${accent} rg`, `${RIGHT.toFixed(2)} ${top.toFixed(2)} m ${RIGHT.toFixed(2)} ${bottom.toFixed(2)} l ${(RIGHT - 86).toFixed(2)} ${top.toFixed(2)} l f`);
+  }
+  if (theme.cover === "stamp") {
+    const label = (theme.ornament || "OSCP").replace(/[^\x20-\x7e]/g, "");
+    cur().cmds.push(`${accent} RG`, "1.5 w", `${(RIGHT - 72).toFixed(2)} ${(y - 6).toFixed(2)} 70 20 re S`);
+    cur().cmds.push(`${accent} rg`, "BT", "/F3 10 Tf", `1 0 0 1 ${(RIGHT - 64).toFixed(2)} ${(y - 1).toFixed(2)} Tm`, `${pdfString(label)} Tj`, "ET");
+  }
   coverLogo();
-  const coverInk = theme.cover === "band" ? bandInk : ink;
-  const coverMuted = theme.cover === "band" ? bandInk : muted;
+  if (theme.kind === "hacker") {
+    const tag = pdfFlavorLabel(theme.id);
+    cur().cmds.push(`${band} rg`, `${LEFT.toFixed(2)} ${(y - 2).toFixed(2)} 78 13 re f`);
+    cur().cmds.push(`${bandInk} rg`, "BT", "/F3 8 Tf", `1 0 0 1 ${(LEFT + 5).toFixed(2)} ${(y + 1).toFixed(2)} Tm`, `${pdfString(tag)} Tj`, "ET");
+    y -= 18;
+  }
+  const onSlab = theme.cover === "band" || theme.cover === "crt" || theme.cover === "inverse" || theme.cover === "window";
+  const coverInk = onSlab ? bandInk : ink;
+  const coverMuted = onSlab ? bandInk : muted;
   const centered = theme.cover === "centered";
   coverLine(BRAND_KICKER, theme.headingFont === "mono" ? "F3" : "F1", 11, coverMuted, centered);
   coverLine("OSCP Exam Report", "F2", 22, coverInk, centered);
@@ -840,23 +929,23 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
     );
   }
   heading("1. Introduction", 16, flags.length ? 10 : 4);
-  prose(report.intro, "Not recorded.");
+  bodyCopy(report.intro, "Not recorded.");
   heading("2. High-level summary", 16, 14);
-  prose(report.summary, "Not recorded.");
+  bodyCopy(report.summary, "Not recorded.");
   heading("3. Recommendations", 16, 14);
-  prose(report.recommendations, started.some((host) => host.fix.trim()) ? "" : "Not recorded.");
+  bodyCopy(report.recommendations, started.some((host) => host.fix.trim()) ? "" : "Not recorded.");
   for (const host of started) {
     if (!host.fix.trim()) continue;
     const index = hostKindIndex(report.hosts, host);
-    paragraph(`${hostLabel(host, index)} - ${host.fix.trim()}`, "F1", 11, false, 14);
+    paragraph(`${hostLabel(host, index)} - ${host.fix.trim()}`, "F1", 11, theme.bodyFont === "mono", 14);
   }
 
   heading("4. Methodologies", 16, 14);
-  prose(report.methodologies, "Not recorded.");
+  bodyCopy(report.methodologies, "Not recorded.");
 
   heading("5. Independent challenges", 16, 14);
   const stand = started.filter((host) => host.kind === "standalone");
-  if (!stand.length) prose("", "No standalone host is included.");
+  if (!stand.length) bodyCopy("", "No standalone host is included.");
   stand.forEach((host, index) => hostBlock(host, `5.${index + 1}`));
 
   heading("6. Active Directory", 16, 14);
@@ -864,9 +953,9 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
   const domainText = [report.domain.trim() && `Domain: ${report.domain.trim()}`, report.adUser.trim() && `Starting credential: ${report.adUser.trim()}`, report.adNarrative.trim()]
     .filter(Boolean)
     .join("\n");
-  prose(domainText, "Not recorded.");
+  bodyCopy(domainText, "Not recorded.");
   const ad = started.filter((host) => host.kind === "ad");
-  if (!ad.length) prose("", "No Active Directory host is included.");
+  if (!ad.length) bodyCopy("", "No Active Directory host is included.");
   ad.forEach((host, index) => hostBlock(host, `6.${index + 2}`));
 
   heading("7. Appendix: proof of concept code", 16, 14);
@@ -881,8 +970,8 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
   prose(poc, "Not recorded.");
 
   heading("8. Scoring note", 16, 14);
-  prose(report.rawPoints, "Not recorded.");
-  paragraph(scoreCaveat(report.examDate), "F1", 11, false, 14);
+  bodyCopy(report.rawPoints, "Not recorded.");
+  paragraph(scoreCaveat(report.examDate), "F1", 11, theme.bodyFont === "mono", 14);
   const refs = reportReferences(report);
   if (refs.length) {
     heading("9. References", 16, 14);

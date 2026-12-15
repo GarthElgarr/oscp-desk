@@ -3,7 +3,8 @@ import test from "node:test";
 import { buildReportPdf } from "./report-pdf.ts";
 import { reportHtml } from "./report-html.ts";
 import { reportMarkdown } from "./report-md.ts";
-import { pdfColor, REPORT_THEMES, resolveTheme } from "./report-theme.ts";
+import { pdfFlavorLabel } from "./report-theme-flavor.ts";
+import { pdfColor, REPORT_THEMES, resolveTheme, themeDocumentCss } from "./report-theme.ts";
 import {
   blankReport,
   figureMap,
@@ -423,10 +424,13 @@ function channel(hex: string, shift: number): number {
   return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 }
 
+function relLuminance(hex: string): number {
+  return 0.2126 * channel(hex, 16) + 0.7152 * channel(hex, 8) + 0.0722 * channel(hex, 0);
+}
+
 function contrast(a: string, b: string): number {
-  const rel = (hex: string) => 0.2126 * channel(hex, 16) + 0.7152 * channel(hex, 8) + 0.0722 * channel(hex, 0);
-  const hi = Math.max(rel(a), rel(b));
-  const lo = Math.min(rel(a), rel(b));
+  const hi = Math.max(relLuminance(a), relLuminance(b));
+  const lo = Math.min(relLuminance(a), relLuminance(b));
   return (hi + 0.05) / (lo + 0.05);
 }
 
@@ -439,26 +443,89 @@ test("a theme and a logo change the exported report and stay readable", () => {
     pro.map((theme) => theme.id),
     ["kerberos", "classic-navy", "ivory-formal", "slate-minimal"],
   );
-  assert.ok(hacker.length > pro.length);
-  for (const theme of REPORT_THEMES) {
+  assert.equal(hacker.length, 16);
+  const kerberosTheme = pro[0];
+  assert.equal(kerberosTheme.bodyFont, "serif");
+  assert.equal(kerberosTheme.headingFont, "sans");
+  assert.equal(kerberosTheme.cover, "band");
+  assert.equal(kerberosTheme.caption, "rule");
+  assert.equal(kerberosTheme.table, "grid");
+  assert.equal(kerberosTheme.code, "fill");
+  assert.equal(kerberosTheme.chrome, "line");
+  assert.equal(kerberosTheme.accent, "#8a6232");
+  assert.equal(kerberosTheme.paper, "#f7f4ef");
+  assert.equal(pro[1].cover, "centered");
+  assert.equal(pro[1].chrome, "double");
+  assert.equal(pro[2].accent, "#6b2d3c");
+  assert.equal(pro[2].headingRule, "double");
+  assert.equal(pro[3].cover, "rule");
+  assert.equal(pro[3].chrome, "plain");
+  assert.equal(pro[3].table, "open");
+  for (const theme of pro) {
     assert.ok(contrast(theme.ink, theme.paper) >= 7, `${theme.id} body`);
     assert.ok(contrast(theme.ink, theme.codeBg) >= 7, `${theme.id} prose`);
     assert.ok(contrast(theme.accent, theme.paper) >= 4.5, `${theme.id} accent`);
     assert.ok(contrast(theme.bandInk, theme.band) >= 4.5, `${theme.id} cover`);
     assert.ok(contrast(theme.codeInk, theme.codeBg) >= 7, `${theme.id} code`);
     assert.ok(contrast(theme.codeInk, theme.paper) >= 7, `${theme.id} code on paper`);
-    if (theme.table === "band") assert.ok(contrast(theme.accentInk, theme.accent) >= 4.5, `${theme.id} table`);
-  }
-  for (const theme of pro) {
     assert.equal(theme.effect, "none");
     assert.equal(theme.marker, "plain");
   }
+  const lightCode = new Set(["outline", "bar", "fill", "alert", "window"]);
   for (const theme of hacker) {
-    assert.equal(theme.headingFont, "mono");
-    assert.equal(theme.bodyFont, "sans");
-    assert.equal(theme.marker, "prompt");
-    assert.notEqual(theme.effect, "none");
+    assert.ok(contrast(theme.ink, theme.paper) >= 7, `${theme.id} body`);
+    assert.ok(contrast(theme.muted, theme.paper) >= 4.5, `${theme.id} muted`);
+    assert.ok(contrast(theme.accent, theme.paper) >= 4.5, `${theme.id} accent`);
+    assert.ok(contrast(theme.bandInk, theme.band) >= 4.5, `${theme.id} cover`);
+    assert.ok(contrast(theme.codeInk, theme.codeBg) >= 7, `${theme.id} code`);
+    assert.ok(contrast(theme.link, theme.paper) >= 4.5, `${theme.id} link`);
+    if (lightCode.has(theme.code)) assert.ok(contrast(theme.codeInk, theme.paper) >= 7, `${theme.id} code on paper`);
+    if (theme.table === "band" || theme.table === "neon") {
+      assert.ok(contrast(theme.accentInk, theme.accent) >= 4.5, `${theme.id} table`);
+    } else {
+      assert.ok(contrast(theme.ink, theme.tableHead) >= 4.5, `${theme.id} table head`);
+    }
   }
+  assert.ok(new Set(hacker.map((theme) => theme.cover)).size >= 8);
+  assert.ok(new Set(hacker.map((theme) => theme.marker)).size >= 6);
+  assert.ok(new Set(hacker.map((theme) => theme.bodyFont)).size >= 3);
+  assert.ok(new Set(hacker.map((theme) => theme.code)).size >= 5);
+  assert.ok(new Set(hacker.map((theme) => theme.effect)).size >= 6);
+  assert.ok(hacker.filter((theme) => relLuminance(theme.paper) < 0.08).length >= 4);
+  assert.ok(hacker.filter((theme) => relLuminance(theme.paper) > 0.85).length >= 8);
+  const matrix = hacker.find((theme) => theme.id === "matrix-phosphor");
+  assert.equal(matrix?.cover, "crt");
+  assert.equal(matrix?.marker, "prompt");
+  assert.equal(matrix?.effect, "scanline");
+  assert.equal(matrix?.bodyFont, "mono");
+  assert.equal(matrix?.headingFont, "mono");
+  const flavorToken: Record<string, string> = {
+    "matrix-phosphor": "matrix-rain",
+    "amber-crt": "crt-vignette",
+    "phosphor-mono": "ascii-banner",
+    "neon-circuit": "neon-frame",
+    "redline-hex": "hex-dump",
+    "ice-terminal": "radar-sweep",
+    "violet-wire": "glitch-title",
+    "copper-trace": "pcb-traces",
+    "emerald-shell": "tty-window",
+    "cobalt-prompt": "bios-screen",
+    "lime-console": "arcade-pixels",
+    "magenta-ops": "wanted-poster",
+    "carbon-terminal": "dossier-stamp",
+    "aurora-grid": "aurora-wash",
+    "signal-orange": "hazard-tape",
+    "console-strict": "phrack-zine",
+  };
+  for (const theme of hacker) {
+    const css = themeDocumentCss(theme);
+    assert.match(css, new RegExp(flavorToken[theme.id]));
+    assert.match(css, /code\.inline-code/);
+    assert.match(css, /pre\.term/);
+    assert.equal(pdfFlavorLabel(theme.id).length > 0, true);
+  }
+  assert.equal(themeDocumentCss(kerberosTheme).includes("matrix-rain"), false);
+  assert.equal(themeDocumentCss(kerberosTheme).includes("flavor-matrix-phosphor"), false);
   assert.equal(resolveTheme("blueprint").id, "kerberos");
   assert.equal(resolveTheme("matrix-phosphor").kind, "hacker");
   const report = blankReport();
@@ -499,13 +566,38 @@ test("a theme and a logo change the exported report and stay readable", () => {
   const terminalHtml = reportHtml(terminal, new Map());
   assert.match(terminalHtml, /data-theme="matrix-phosphor"/);
   assert.match(terminalHtml, /data-kind="hacker"/);
+  assert.match(terminalHtml, /class="cover cover-crt"/);
   assert.match(terminalHtml, /effect-scanline/);
   assert.match(terminalHtml, /marker-prompt/);
+  assert.match(terminalHtml, /code-pane/);
+  assert.match(terminalHtml, /table-zebra/);
   assert.match(terminalHtml, /h1, h2, h3, h4, h5 \{[^}]*Consolas/);
   assert.match(terminalHtml, /content: "> "/);
+  assert.match(word, /class="cover cover-band"/);
+  assert.equal(word.includes('class="cover cover-crt"'), false);
   const terminalPdf = Buffer.from(buildReportPdf(terminal, new Map())).toString("latin1");
   assert.match(terminalPdf, /Courier-Bold/);
   assert.match(terminalPdf, /> 1\. Introduction/);
+  assert.match(terminalPdf, /\(MATRIX\)/);
+  assert.equal(kerberos.includes("(MATRIX)"), false);
+  const amber = blankReport();
+  amber.hosts[0].ip = "192.0.2.41";
+  amber.theme = "amber-crt";
+  const amberHtml = reportHtml(amber, new Map());
+  assert.match(amberHtml, /class="cover cover-window"/);
+  assert.match(amberHtml, /marker-dollar/);
+  assert.match(amberHtml, /code-crt/);
+  assert.match(amberHtml, /AMBER\.CRT/);
+  const amberPdf = Buffer.from(buildReportPdf(amber, new Map())).toString("latin1");
+  assert.match(amberPdf, /\$ 1\. Introduction/);
+  const copper = blankReport();
+  copper.hosts[0].ip = "192.0.2.42";
+  copper.theme = "copper-trace";
+  const copperPdf = Buffer.from(buildReportPdf(copper, new Map())).toString("latin1");
+  assert.match(copperPdf, /Times-Bold/);
+  assert.match(copperPdf, /\(1\. Introduction\)/);
+  assert.equal(copperPdf.includes("> 1. Introduction"), false);
+  assert.equal(copperPdf.includes("$ 1. Introduction"), false);
   const terminalMd = reportMarkdown(terminal);
   assert.match(terminalMd, /Report style: Matrix Phosphor/);
   assert.match(terminalMd, /## 1\. Introduction/);
