@@ -806,6 +806,53 @@ export function themeDocumentCss(theme: ReportTheme): string {
         linear-gradient(to bottom, color-mix(in srgb, ${theme.accent} 22%, transparent) 1px, transparent 1px);
       background-size: 18px 18px;
     }
+    /* Base terminal markup inside step text. Themes may restyle these two classes. */
+    code.inline-code {
+      font-family: ${MONO};
+      font-size: 0.95em;
+      color: ${theme.codeInk};
+      background: color-mix(in srgb, ${theme.accent} 12%, ${theme.codeBg});
+      border: 1px solid ${theme.accent};
+      border-radius: 0.15rem;
+      padding: 0 0.28em;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    pre.term {
+      font-family: ${MONO};
+      font-size: 10pt;
+      line-height: 1.45;
+      color: ${theme.codeInk};
+      background: ${theme.codeBg};
+      border: 1px solid ${theme.accent};
+      border-left: 3px solid ${theme.accent};
+      margin: 0.3rem 0 0.8rem;
+      padding: 0.55rem 0.65rem 0.6rem;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .code-fill pre.term,
+    .code-outline pre.term,
+    .code-bar pre.term {
+      background: ${theme.codeBg};
+      border: 1px solid ${theme.accent};
+      border-left: 3px solid ${theme.accent};
+    }
+    pre.term code {
+      font-family: inherit;
+      font-size: inherit;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    pre.term .term-label {
+      display: block;
+      font-family: ${MONO};
+      font-size: 8.5pt;
+      font-weight: 650;
+      letter-spacing: 0.06em;
+      color: ${theme.accent};
+      margin: 0 0 0.3rem;
+    }
     @media print {
       .letterhead, .colophon {
         position: fixed;
