@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Camera, Download, ExternalLink, FolderDown } from "lucide-react";
 import { ReportBackup } from "@/components/report-backup";
+import { REPORT_THEMES, resolveTheme } from "@/lib/report-theme";
 import {
   addShotMeta,
   addStep,
   blankReport,
+  figureMap,
   hostLabel,
   hostShotList,
   hostStarted,
@@ -12,13 +14,16 @@ import {
   loadReport,
   httpUrl,
   moveBlock,
+  moveHost,
+  moveShotBlock,
+  moveShots,
   moveStep,
   phaseSteps,
+  removeHost as withoutHost,
   stepBlocks,
   stepShotMetas,
   withStepBlocks,
   REPORT_STORE_KEY,
-  moveHost,
   reachedLabel,
   reachedWarning,
   removeShotMeta,
@@ -82,6 +87,12 @@ const stepArea = `${input} min-h-20 font-mono text-xs leading-relaxed`;
 
 function reportShotIds(current: ExamReport): string[] {
   return current.hosts.flatMap((host) => hostShotList(host).map((shot) => shot.id));
+}
+
+function assetIds(current: ExamReport): string[] {
+  const ids = reportShotIds(current);
+  if (current.logoId && !ids.includes(current.logoId)) ids.push(current.logoId);
+  return ids;
 }
 
 function download(filename: string, blob: Blob) {
@@ -197,23 +208,33 @@ function ShotCards({
   list,
   files,
   shotsReady,
+  figures,
   onCaption,
   onRemove,
+  onMove,
+  canMove,
   bare = false,
 }: {
   list: ShotMeta[];
   files: Map<string, StoredShot>;
   shotsReady: boolean;
+  figures: Map<string, number>;
   onCaption: (shotId: string, caption: string) => void;
   onRemove: (shotId: string) => void;
+  onMove: (shotId: string, dir: -1 | 1) => void;
+  canMove: (shotId: string, dir: -1 | 1) => boolean;
   bare?: boolean;
 }) {
   return (
     <>
       {list.map((shot) => {
         const file = files.get(shot.id);
+        const figure = figures.get(shot.id);
         return (
           <div key={shot.id} className="rounded-lg border border-border p-2">
+            <p className="mb-2 font-mono text-xs tracking-wide text-muted">
+              {figure ? `Figure ${figure}` : "Figure"}
+            </p>
             {file && file.dataUrl.startsWith("data:image/jpeg;base64,") ? (
               <img alt="" src={file.dataUrl} className="mb-2 max-h-48 max-w-full rounded" />
             ) : (
@@ -227,15 +248,33 @@ function ShotCards({
               placeholder="local.txt as www-data, with id and the IP"
               onChange={(event) => onCaption(shot.id, event.target.value)}
             />
-            {bare ? null : (
+            <div className="mt-2 flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => onRemove(shot.id)}
-                className="mt-2 inline-flex min-h-11 items-center text-sm text-muted"
+                onClick={() => onMove(shot.id, -1)}
+                disabled={!canMove(shot.id, -1)}
+                className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40"
               >
-                Remove screenshot
+                Up
               </button>
-            )}
+              <button
+                type="button"
+                onClick={() => onMove(shot.id, 1)}
+                disabled={!canMove(shot.id, 1)}
+                className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40"
+              >
+                Down
+              </button>
+              {bare ? null : (
+                <button
+                  type="button"
+                  onClick={() => onRemove(shot.id)}
+                  className="inline-flex min-h-11 items-center text-sm text-muted"
+                >
+                  Remove screenshot
+                </button>
+              )}
+            </div>
           </div>
         );
       })}
@@ -251,6 +290,7 @@ function PhaseWalk({
   capturing,
   files,
   shotsReady,
+  figures,
   onIntro,
   onAdd,
   onCommit,
@@ -268,6 +308,7 @@ function PhaseWalk({
   capturing: boolean;
   files: Map<string, StoredShot>;
   shotsReady: boolean;
+  figures: Map<string, number>;
   onIntro: (value: string) => void;
   onAdd: () => void;
   onCommit: (stepId: string, blocks: StepBlock[]) => void;
@@ -431,8 +472,11 @@ function PhaseWalk({
                     list={[{ id: block.shotId, caption: block.caption }]}
                     files={files}
                     shotsReady={shotsReady}
+                    figures={figures}
                     onCaption={onCaption}
                     onRemove={onRemoveShot}
+                    onMove={(_shotId, dir) => commit(moveShotBlock(blocks, block.shotId, dir))}
+                    canMove={(_shotId, dir) => moveShotBlock(blocks, block.shotId, dir) !== blocks}
                   />
                 ) : null}
                 {block.kind === "link" ? (
@@ -550,7 +594,7 @@ export function ReportWriter() {
     const loaded = loadReport() ?? blankReport();
     setReport(loaded);
     setOpenId(loaded.hosts[0]?.id ?? "");
-    const ids = reportShotIds(loaded);
+    const ids = assetIds(loaded);
     void loadShots(ids)
       .then(setShots)
       .catch(() => setError("Screenshots saved in this browser could not be opened."))
@@ -565,7 +609,7 @@ export function ReportWriter() {
       const next = loadReport();
       if (!next) return;
       setReport(next);
-      const ids = reportShotIds(next);
+      const ids = assetIds(next);
       void loadShots(ids)
         .then((loaded) => setShots((current) => new Map([...current, ...loaded])))
         .catch(() => undefined);
@@ -610,6 +654,7 @@ export function ReportWriter() {
   }, []);
 
   const html = useMemo(() => (report ? reportHtml(report, shots) : ""), [report, shots]);
+  const figures = useMemo(() => (report ? figureMap(report) : new Map<string, number>()), [report]);
   const gaps = report ? reportGaps(report, shotsReady ? new Set(shots.keys()) : undefined) : [];
 
   function patch(partial: Partial<ExamReport>) {
@@ -676,7 +721,7 @@ export function ReportWriter() {
   }
 
   async function filesFor(current: ExamReport) {
-    const ids = reportShotIds(current);
+    const ids = assetIds(current);
     let stored = new Map<string, StoredShot>();
     try {
       stored = await loadShots(ids);
@@ -878,11 +923,55 @@ export function ReportWriter() {
     await deleteShot(shotId).catch(() => undefined);
   }
 
-  async function removeHost(id: string) {
-    const host = report?.hosts.find((item) => item.id === id);
+  function moveProof(hostId: string, shotId: string, dir: -1 | 1) {
     setReport((current) =>
-      current ? { ...current, hosts: current.hosts.filter((item) => item.id !== id) } : current,
+      current
+        ? {
+            ...current,
+            hosts: current.hosts.map((item) =>
+              item.id === hostId ? { ...item, shots: moveShots(item.shots, shotId, dir) } : item,
+            ),
+          }
+        : current,
     );
+  }
+
+  async function setLogo(file: File) {
+    setError("");
+    setNotice("");
+    try {
+      const shot = await fileToShot(file);
+      const id = crypto.randomUUID();
+      const previous = report?.logoId ?? "";
+      await putShot(id, shot);
+      setShots((current) => {
+        const next = new Map(current);
+        next.set(id, shot);
+        if (previous) next.delete(previous);
+        return next;
+      });
+      setReport((current) => (current ? { ...current, logoId: id } : current));
+      if (previous) await deleteShot(previous).catch(() => undefined);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add that logo.");
+    }
+  }
+
+  async function clearLogo() {
+    const previous = report?.logoId ?? "";
+    setReport((current) => (current ? { ...current, logoId: "" } : current));
+    if (!previous) return;
+    setShots((current) => {
+      const next = new Map(current);
+      next.delete(previous);
+      return next;
+    });
+    await deleteShot(previous).catch(() => undefined);
+  }
+
+  async function dropHost(id: string) {
+    const host = report?.hosts.find((item) => item.id === id);
+    setReport((current) => (current ? { ...current, hosts: withoutHost(current.hosts, id) } : current));
     setConfirmId(null);
     if (!host) return;
     for (const shot of hostShotList(host)) {
@@ -1030,7 +1119,7 @@ export function ReportWriter() {
                 setConfirmReset(true);
                 return;
               }
-              const ids = reportShotIds(report);
+              const ids = assetIds(report);
               void Promise.all(ids.map((id) => deleteShot(id).catch(() => undefined))).then(() => {
                 const blank = blankReport();
                 setShots(new Map());
@@ -1066,6 +1155,62 @@ export function ReportWriter() {
           }}
         />
         <PackChecklist base={reportFileBase(report)} />
+        <div className="rounded-lg border border-border bg-bg px-3 py-3">
+          <p className="font-mono text-xs tracking-wide text-muted">REPORT STYLE</p>
+          <p className="mt-1 text-xs text-muted">
+            Kerberos Security on the preview and the exported report. The editor stays as it is.
+          </p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <Field label="THEME">
+              <select
+                className={input}
+                value={resolveTheme(report.theme).id}
+                onChange={(event) => patch({ theme: event.target.value })}
+              >
+                {REPORT_THEMES.map((theme) => (
+                  <option key={theme.id} value={theme.id}>
+                    {theme.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field
+              label="LOGO"
+              hint="Optional image on the cover and the header. Clear it to use the Kerberos Security wordmark."
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex min-h-11 w-fit items-center rounded-lg border border-border px-3 text-sm text-fg">
+                  Upload logo
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="sr-only"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      if (file) void setLogo(file);
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={!report.logoId}
+                  onClick={() => void clearLogo()}
+                  className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40"
+                >
+                  Clear logo
+                </button>
+              </div>
+              {report.logoId && shots.get(report.logoId)?.dataUrl.startsWith("data:image/jpeg;base64,") ? (
+                <img
+                  alt="Report logo"
+                  src={shots.get(report.logoId)?.dataUrl}
+                  className="mt-2 max-h-16 max-w-full rounded border border-border bg-white"
+                />
+              ) : null}
+            </Field>
+          </div>
+        </div>
         {preview ? (
           <iframe
             title="Report preview"
@@ -1251,25 +1396,87 @@ export function ReportWriter() {
               {group.map((host) => {
                 const index = group.indexOf(host);
                 const open = openId === host.id;
+                const label = hostLabel(host, index);
                 return (
-                  <div key={host.id} className="rounded-lg border border-border bg-bg">
-                    <button
-                      type="button"
-                      onClick={() => setOpenId(open ? "" : host.id)}
-                      className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left"
-                    >
-                      <span className="min-w-0">
-                        <span className="font-mono text-xs text-primary">
-                          {host.kind === "ad" ? "AD" : "STANDALONE"}
+                  <div
+                    key={host.id}
+                    className={
+                      "rounded-lg border bg-bg " + (host.complete ? "border-alive" : "border-border")
+                    }
+                  >
+                    <div className="flex flex-wrap items-center gap-2 px-3 py-2">
+                      <button
+                        type="button"
+                        onClick={() => setOpenId(open ? "" : host.id)}
+                        className="flex min-h-11 min-w-0 flex-1 basis-40 items-center text-left"
+                      >
+                        <span className="min-w-0">
+                          <span className="font-mono text-xs text-primary">
+                            {host.kind === "ad" ? "AD" : "STANDALONE"}
+                          </span>
+                          <span className="mt-0.5 block truncate text-sm font-semibold">
+                            {label}
+                          </span>
+                          <span className="text-xs text-muted">
+                            {hostStarted(host) ? reachedLabel(host) : "empty"}
+                            {host.complete ? " · Complete" : ""}
+                          </span>
                         </span>
-                        <span className="mt-0.5 block truncate text-sm font-semibold">
-                          {hostLabel(host, index)}
-                        </span>
-                      </span>
-                      <span className="shrink-0 text-xs text-muted">
-                        {hostStarted(host) ? reachedLabel(host) : "empty"}
-                      </span>
-                    </button>
+                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          aria-label={`Move ${label} up`}
+                          onClick={() => move(host.id, -1)}
+                          disabled={moveHost(report.hosts, host.id, -1) === report.hosts}
+                          className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40"
+                        >
+                          Up
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Move ${label} down`}
+                          onClick={() => move(host.id, 1)}
+                          disabled={moveHost(report.hosts, host.id, 1) === report.hosts}
+                          className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40"
+                        >
+                          Down
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${label}`}
+                          onClick={() => setConfirmId(confirmId === host.id ? null : host.id)}
+                          className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted"
+                        >
+                          {confirmId === host.id ? "Cancel" : "Remove"}
+                        </button>
+                        {confirmId === host.id ? (
+                          <button
+                            type="button"
+                            onClick={() => void dropHost(host.id)}
+                            className="inline-flex min-h-11 items-center rounded-lg border border-dead px-3 text-sm text-dead"
+                          >
+                            Confirm remove
+                          </button>
+                        ) : null}
+                        <label
+                          className={
+                            "inline-flex min-h-11 items-center gap-2 text-sm " +
+                            (host.complete ? "font-medium text-alive" : "text-muted")
+                          }
+                        >
+                          <input
+                            type="checkbox"
+                            checked={host.complete}
+                            aria-label={`Complete ${label}`}
+                            onChange={(event) =>
+                              patchHost(host.id, { complete: event.target.checked })
+                            }
+                          />
+                          Complete
+                        </label>
+                      </div>
+                    </div>
                     {open ? (
                       <div className="flex flex-col gap-3 border-t border-border px-3 py-3">
                         <div className="grid gap-3 sm:grid-cols-2">
@@ -1374,6 +1581,7 @@ export function ReportWriter() {
                           capturing={capturing}
                           files={shots}
                           shotsReady={shotsReady}
+                          figures={figures}
                           onIntro={(value) => patchHost(host.id, { enumeration: value })}
                           onAdd={() =>
                             editSteps(host.id, "enumeration", (steps) =>
@@ -1418,6 +1626,7 @@ export function ReportWriter() {
                           capturing={capturing}
                           files={shots}
                           shotsReady={shotsReady}
+                          figures={figures}
                           onIntro={(value) => patchHost(host.id, { foothold: value })}
                           onAdd={() =>
                             editSteps(host.id, "foothold", (steps) =>
@@ -1456,6 +1665,7 @@ export function ReportWriter() {
                           capturing={capturing}
                           files={shots}
                           shotsReady={shotsReady}
+                          figures={figures}
                           onIntro={(value) => patchHost(host.id, { privesc: value })}
                           onAdd={() =>
                             editSteps(host.id, "privesc", (steps) =>
@@ -1560,14 +1770,18 @@ export function ReportWriter() {
                           </span>
                           <p className="text-xs text-muted">
                             Screenshots that are not under a step. A flag frame still needs the
-                            command, id or whoami, the IP, and the flag.
+                            command, id or whoami, the IP, and the flag. Figure numbers follow this
+                            order and update when a shot, step, or host moves.
                           </p>
                           <ShotCards
                             list={host.shots}
                             files={shots}
                             shotsReady={shotsReady}
+                            figures={figures}
                             onCaption={(shotId, caption) => captionShot(host.id, shotId, caption)}
                             onRemove={(shotId) => void removeShot(host.id, shotId)}
+                            onMove={(shotId, dir) => moveProof(host.id, shotId, dir)}
+                            canMove={(shotId, dir) => moveShots(host.shots, shotId, dir) !== host.shots}
                           />
                           <EvidenceActions
                             capturing={capturing}
@@ -1600,10 +1814,25 @@ export function ReportWriter() {
                           >
                             {confirmId === host.id ? "Cancel" : "Remove host"}
                           </button>
+                          <label
+                            className={
+                              "inline-flex min-h-11 items-center gap-2 text-sm " +
+                              (host.complete ? "font-medium text-alive" : "text-muted")
+                            }
+                          >
+                            <input
+                              type="checkbox"
+                              checked={host.complete}
+                              onChange={(event) =>
+                                patchHost(host.id, { complete: event.target.checked })
+                              }
+                            />
+                            Complete
+                          </label>
                           {confirmId === host.id ? (
                             <button
                               type="button"
-                              onClick={() => void removeHost(host.id)}
+                              onClick={() => void dropHost(host.id)}
                               className="inline-flex min-h-11 items-center rounded-lg border border-dead px-3 text-sm text-dead"
                             >
                               Confirm remove

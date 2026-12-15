@@ -3,9 +3,12 @@ import test from "node:test";
 import { buildReportPdf } from "./report-pdf.ts";
 import { reportHtml } from "./report-html.ts";
 import { reportMarkdown } from "./report-md.ts";
+import { pdfColor, REPORT_THEMES } from "./report-theme.ts";
 import {
   blankReport,
+  figureMap,
   hostTitle,
+  moveShots,
   normaliseOsid,
   reachedWarning,
   reportFileBase,
@@ -41,9 +44,9 @@ test("a missing screenshot keeps its number and caption", () => {
   assert.ok(reportGaps(report, new Set()).some((gap) => gap.text.includes("file is missing")));
   const html = reportHtml(report, new Map());
   assert.match(html, /<h3>5\.1 192\.0\.2\.10</);
-  assert.match(html, /Figure 1\. local flag File missing\./);
+  assert.match(html, /Figure 1 \u2014 local flag File missing\./);
   const pdf = Buffer.from(buildReportPdf(report, new Map())).toString("latin1");
-  assert.match(pdf, /Figure 1\. local flag File missing\./);
+  assert.match(pdf, /Figure 1 - local flag File missing\./);
   assert.match(pdf, /Standalone/);
 });
 
@@ -224,9 +227,9 @@ test("a step description is exported before its screenshots", () => {
   const proofAt = html.indexOf("Proof and other evidence");
   assert.ok(proofAt > html.indexOf("cap-shell-frame"));
   assert.ok(html.indexOf("cap-flag-proof") > proofAt);
-  assert.match(html, /Figure 1\. cap-scan-output/);
-  assert.match(html, /Figure 2\. cap-scan-extra/);
-  assert.match(html, /Figure 5\. cap-flag-proof/);
+  assert.match(html, /Figure 1 \u2014 cap-scan-output/);
+  assert.match(html, /Figure 2 \u2014 cap-scan-extra/);
+  assert.match(html, /Figure 5 \u2014 cap-flag-proof/);
 
   const md = reportMarkdown(report);
   const mdEnum = md.slice(md.indexOf("Service enumeration"), md.indexOf("Vulnerability"));
@@ -254,18 +257,18 @@ test("a step description is exported before its screenshots", () => {
     "ENUM-INTRO-TOKEN",
     "STEP-SCAN-TEXT",
     "/Im1 Do",
-    "Figure 1. cap-scan-output",
+    "Figure 1 - cap-scan-output",
     "/Im2 Do",
-    "Figure 2. cap-scan-extra",
+    "Figure 2 - cap-scan-extra",
     "STEP-VERSION-TEXT",
     "/Im3 Do",
-    "Figure 3. cap-version-banner",
+    "Figure 3 - cap-version-banner",
     "STEP-SHELL-TEXT",
     "/Im4 Do",
-    "Figure 4. cap-shell-frame",
+    "Figure 4 - cap-shell-frame",
     "Proof and other evidence",
     "/Im5 Do",
-    "Figure 5. cap-flag-proof",
+    "Figure 5 - cap-flag-proof",
   ];
   let at = -1;
   for (const token of order) {
@@ -278,10 +281,10 @@ test("a step description is exported before its screenshots", () => {
     .slice(1)
     .map((part) => part.split("endstream")[0]);
   for (const [name, caption] of [
-    ["/Im1 Do", "Figure 1. cap-scan-output"],
-    ["/Im3 Do", "Figure 3. cap-version-banner"],
-    ["/Im4 Do", "Figure 4. cap-shell-frame"],
-    ["/Im5 Do", "Figure 5. cap-flag-proof"],
+    ["/Im1 Do", "Figure 1 - cap-scan-output"],
+    ["/Im3 Do", "Figure 3 - cap-version-banner"],
+    ["/Im4 Do", "Figure 4 - cap-shell-frame"],
+    ["/Im5 Do", "Figure 5 - cap-flag-proof"],
   ] as const) {
     const stream = streams.find((item) => item.includes(name));
     assert.ok(stream, name);
@@ -384,4 +387,65 @@ test("markdown carries the methodologies, the set, and the score caveat", () => 
   assert.equal(md.includes("| Set |"), false);
   assert.match(md, /scales that total/);
   assert.match(md, /nmap then the service cards/);
+  assert.match(md, /Kerberos Security/);
+  assert.match(md, /Report style: Kerberos Default/);
+});
+
+test("export figure labels match the editor order after a proof shot moves", () => {
+  const report = blankReport();
+  const host = report.hosts[0];
+  host.ip = "192.0.2.30";
+  host.hostname = "FIGS";
+  host.shots = [
+    { id: "shot-a", caption: "first frame" },
+    { id: "shot-b", caption: "second frame" },
+  ];
+  host.shots = moveShots(host.shots, "shot-b", -1);
+  assert.equal(figureMap(report).get("shot-b"), 1);
+  assert.equal(figureMap(report).get("shot-a"), 2);
+  const html = reportHtml(report, new Map());
+  const md = reportMarkdown(report);
+  const pdf = Buffer.from(buildReportPdf(report, new Map())).toString("latin1");
+  for (const body of [html, md]) {
+    assert.ok(body.indexOf("Figure 1 \u2014 second frame") < body.indexOf("Figure 2 \u2014 first frame"));
+  }
+  assert.ok(pdf.indexOf("Figure 1 - second frame") < pdf.indexOf("Figure 2 - first frame"));
+  assert.match(html, /Kerberos Security/);
+  assert.match(html, /data-theme="kerberos"/);
+  assert.match(html, /class="wordmark/);
+  assert.match(pdf, /Kerberos Security/);
+  assert.match(pdf, /confidential/);
+});
+
+test("a theme and a logo change the exported report and stay readable", () => {
+  assert.equal(REPORT_THEMES.length, 20);
+  assert.equal(new Set(REPORT_THEMES.map((theme) => theme.id)).size, 20);
+  const report = blankReport();
+  report.osid = "OS-12345";
+  report.hosts[0].ip = "192.0.2.40";
+  report.theme = "ivory-formal";
+  const logo = `data:image/jpeg;base64,${"A".repeat(24)}`;
+  report.logoId = "logo-1";
+  const files = new Map([["logo-1", { dataUrl: logo, w: 80, h: 40 }]]);
+  const html = reportHtml(report, files);
+  assert.match(html, /data-theme="ivory-formal"/);
+  assert.match(html, /class="logo"/);
+  assert.match(html, new RegExp(REPORT_THEMES.find((theme) => theme.id === "ivory-formal")?.accent ?? "missing"));
+  assert.equal(html.includes("class=\"wordmark"), false);
+  const plain = blankReport();
+  plain.hosts[0].ip = "192.0.2.40";
+  const word = reportHtml(plain, files);
+  assert.match(word, /class="wordmark/);
+  assert.equal(word.includes('class="logo"'), false);
+  const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xd9, 0x00]);
+  const pdf = Buffer.from(
+    buildReportPdf(report, new Map([["logo-1", { jpeg, w: 80, h: 40 }]])),
+  ).toString("latin1");
+  const accent = pdfColor("#6b2d3c");
+  assert.ok(pdf.includes(accent));
+  assert.match(pdf, /\/Logo Do/);
+  assert.match(pdf, /Times-Bold/);
+  const kerberos = Buffer.from(buildReportPdf(plain, new Map())).toString("latin1");
+  assert.equal(kerberos.includes(accent), false);
+  assert.match(kerberos, /Helvetica-Bold/);
 });

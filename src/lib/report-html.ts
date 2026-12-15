@@ -1,5 +1,15 @@
 import {
+  BRAND_CONFIDENTIAL,
+  BRAND_KICKER,
+  BRAND_NAME,
+  brandLockup,
+  resolveTheme,
+  themeDocumentCss,
+} from "./report-theme.ts";
+import {
   exportBlocks,
+  figureCaption,
+  figureMap,
   flagRows,
   hostKindIndex,
   hostLabel,
@@ -50,27 +60,20 @@ function flagLine(label: string, value: string): string {
   return `<p><strong>${label}</strong> ${esc(value.trim() || "Not obtained.")}</p>`;
 }
 
-function figures(
-  list: ShotMeta[],
-  shots: Map<string, ShotFile>,
-  start: number,
-): { html: string; next: number } {
-  if (list.length === 0) return { html: "", next: start };
-  let n = start;
-  const parts = list.map((shot) => {
-    n += 1;
-    const file = shots.get(shot.id);
-    const caption =
-      shot.caption.trim() ||
-      "Proof screenshot. The flag, the identity, and the IP are in this frame.";
-    const src = file ? jpegSrc(file.dataUrl) : null;
-    const note = src ? "" : " File missing.";
-    const img = src
-      ? `<img alt="${esc(caption)}" src="${src}" />`
-      : `<p class="missing">File missing.</p>`;
-    return `<figure>${img}<figcaption>Figure ${n}. ${esc(caption)}${note}</figcaption></figure>`;
-  });
-  return { html: parts.join("\n"), next: n };
+function figures(list: ShotMeta[], shots: Map<string, ShotFile>, numbers: Map<string, number>): string {
+  if (list.length === 0) return "";
+  return list
+    .map((shot) => {
+      const file = shots.get(shot.id);
+      const src = file ? jpegSrc(file.dataUrl) : null;
+      const n = numbers.get(shot.id) ?? 0;
+      const label = figureCaption(n, shot.caption, !src);
+      const img = src
+        ? `<img alt="${esc(shot.caption.trim() || "Proof screenshot.")}" src="${src}" />`
+        : `<p class="missing">File missing.</p>`;
+      return `<figure>${img}<figcaption>${esc(label)}</figcaption></figure>`;
+    })
+    .join("\n");
 }
 
 function codeHtml(code: CodeBlock): string {
@@ -89,20 +92,15 @@ function linkHtml(link: LinkBlock): string {
   return shown ? `<p class="ref">${esc(shown)}</p>` : "";
 }
 
-function stepBody(step: WalkStep, shots: Map<string, ShotFile>, figure: number): { html: string; next: number } {
-  let n = figure;
+function stepBody(step: WalkStep, shots: Map<string, ShotFile>, numbers: Map<string, number>): string {
   const parts: string[] = [];
   for (const item of exportBlocks(step)) {
     if (item.kind === "text") parts.push(block(item.text, ""));
     else if (item.kind === "code") parts.push(codeHtml(item));
     else if (item.kind === "link") parts.push(linkHtml(item));
-    else {
-      const figs = figures([{ id: item.shotId, caption: item.caption }], shots, n);
-      n = figs.next;
-      parts.push(figs.html);
-    }
+    else parts.push(figures([{ id: item.shotId, caption: item.caption }], shots, numbers));
   }
-  return { html: parts.join("\n"), next: n };
+  return parts.join("\n");
 }
 
 function phaseBlock(
@@ -111,17 +109,14 @@ function phaseBlock(
   steps: WalkStep[],
   empty: string,
   shots: Map<string, ShotFile>,
-  figure: number,
-): { html: string; next: number } {
+  numbers: Map<string, number>,
+): string {
   const visible = stepsForExport(steps);
   const introHtml = intro.trim() ? block(intro, "") : visible.length ? "" : block("", empty);
-  let n = figure;
   const parts = visible.map((step, index) => {
-    const body = stepBody(step, shots, n);
-    n = body.next;
-    return `<div class="step"><h5>Step ${index + 1}</h5>${body.html}</div>`;
+    return `<div class="step"><h5>Step ${index + 1}</h5>${stepBody(step, shots, numbers)}</div>`;
   });
-  return { html: `<h4>${heading}</h4>\n${introHtml}${parts.join("\n")}`, next: n };
+  return `<h4>${heading}</h4>\n${introHtml}${parts.join("\n")}`;
 }
 
 function hostSection(
@@ -129,45 +124,19 @@ function hostSection(
   number: string,
   hosts: HostReport[],
   shots: Map<string, ShotFile>,
-  figure: number,
-): { html: string; next: number } {
+  numbers: Map<string, number>,
+): string {
   const index = hostKindIndex(hosts, host);
-  const enumeration = phaseBlock(
-    `${number}.1 Service enumeration`,
-    host.enumeration,
-    host.enumerationSteps,
-    "Not recorded.",
-    shots,
-    figure,
-  );
-  const foothold = phaseBlock(
-    `${number}.3 Initial access`,
-    host.foothold,
-    host.footholdSteps,
-    "Not recorded.",
-    shots,
-    enumeration.next,
-  );
-  const privesc = phaseBlock(
-    `${number}.4 Privilege escalation`,
-    host.privesc,
-    host.privescSteps,
-    privescPlaceholder(host),
-    shots,
-    foothold.next,
-  );
-  const proof = figures(host.shots, shots, privesc.next);
-  const proofHtml = host.shots.length ? `<h5>Proof and other evidence</h5>\n${proof.html}` : "";
-  return {
-    next: proof.next,
-    html: `<section>
+  const proof = figures(host.shots, shots, numbers);
+  const proofHtml = host.shots.length ? `<h5>Proof and other evidence</h5>\n${proof}` : "";
+  return `<section>
       <h3>${number} ${esc(hostTitle(host, index))}</h3>
       <p class="reached">Reached: ${esc(reachedLabel(host))}.</p>
-      ${enumeration.html}
+      ${phaseBlock(`${number}.1 Service enumeration`, host.enumeration, host.enumerationSteps, "Not recorded.", shots, numbers)}
       <h4>${number}.2 Vulnerability</h4>
       ${block([host.vulnName.trim() && `Name: ${host.vulnName.trim()}`, host.severity.trim() && `Severity: ${host.severity.trim()}`, host.vulnExplanation.trim()].filter(Boolean).join("\n"), "Not recorded.")}
-      ${foothold.html}
-      ${privesc.html}
+      ${phaseBlock(`${number}.3 Initial access`, host.foothold, host.footholdSteps, "Not recorded.", shots, numbers)}
+      ${phaseBlock(`${number}.4 Privilege escalation`, host.privesc, host.privescSteps, privescPlaceholder(host), shots, numbers)}
       <h4>${number}.5 Exploit code</h4>
       ${block([host.exploitUrl.trim() && `Original: ${host.exploitUrl.trim()}`, host.exploitCode.trim() && `Modified code:\n${host.exploitCode.trim()}`, host.exploitChanges.trim() && `Changes: ${host.exploitChanges.trim()}`].filter(Boolean).join("\n\n"), "Not recorded.")}
       <h4>${number}.6 Fix</h4>
@@ -176,30 +145,20 @@ function hostSection(
       ${flagLine("local.txt:", host.localFlag)}
       ${flagLine("proof.txt:", host.proofFlag)}
       ${proofHtml}
-    </section>`,
-  };
+    </section>`;
 }
 
 export function reportHtml(report: ExamReport, shots: Map<string, ShotFile>): string {
+  const theme = resolveTheme(report.theme);
+  const numbers = figureMap(report);
   const stand = report.hosts.filter((host) => host.kind === "standalone" && hostStarted(host));
   const ad = report.hosts.filter((host) => host.kind === "ad" && hostStarted(host));
-  let figure = 0;
-  const standHtml: string[] = [];
-  stand.forEach((host, index) => {
-    const part = hostSection(host, `5.${index + 1}`, report.hosts, shots, figure);
-    figure = part.next;
-    standHtml.push(part.html);
-  });
-  const adHtml: string[] = [];
-  ad.forEach((host, index) => {
-    const part = hostSection(host, `6.${index + 2}`, report.hosts, shots, figure);
-    figure = part.next;
-    adHtml.push(part.html);
-  });
+  const standHtml = stand.map((host, index) => hostSection(host, `5.${index + 1}`, report.hosts, shots, numbers));
+  const adHtml = ad.map((host, index) => hostSection(host, `6.${index + 2}`, report.hosts, shots, numbers));
   const fixes = report.hosts.filter(hostStarted).filter((host) => host.fix.trim());
   const flags = flagRows(report);
   const refs = reportReferences(report);
-  const title = `OSCP Exam Report — ${normaliseOsid(report.osid)}`;
+  const title = `${BRAND_NAME} — OSCP Exam Report — ${normaliseOsid(report.osid)}`;
   const pocBlocks = report.hosts.filter(hostStarted).flatMap((host) => {
     if (!host.exploitCode.trim() && !host.exploitUrl.trim()) return [];
     const index = hostKindIndex(report.hosts, host);
@@ -208,54 +167,28 @@ export function reportHtml(report: ExamReport, shots: Map<string, ShotFile>): st
     ];
   });
   const appendix = [...pocBlocks, report.pocAppendix.trim()].filter(Boolean).join("\n\n");
+  const logo = report.logoId ? jpegSrc(shots.get(report.logoId)?.dataUrl ?? "") : null;
+  const lockup = brandLockup(logo, false);
+  const coverLockup = brandLockup(logo, true);
   return `<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="${esc(theme.id)}">
 <head>
   <meta charset="utf-8" />
   <title>${esc(title)}</title>
-  <style>
-    @page { size: A4; margin: 18mm; }
-    * { box-sizing: border-box; }
-    body { margin: 0; color: #1a1a1a; background: #fff; font: 11.5pt/1.45 Georgia, "Times New Roman", serif; }
-    main { max-width: 42rem; margin: 0 auto; padding: 1.5rem 0 3rem; }
-    h1, h2, h3, h4, h5 { font-family: Calibri, "Segoe UI", sans-serif; line-height: 1.25; page-break-after: avoid; }
-    h1 { font-size: 22pt; font-weight: 700; margin: 0 0 0.4rem; }
-    h2 { font-size: 15pt; margin: 1.6rem 0 0.4rem; }
-    h3 { font-size: 12.5pt; margin: 1rem 0 0.3rem; }
-    h4 { font-size: 11.5pt; margin: 0.8rem 0 0.25rem; }
-    h5 { font-size: 11pt; margin: 0.65rem 0 0.2rem; }
-    .step { margin: 0.15rem 0 0.9rem; break-inside: avoid; page-break-inside: avoid; }
-    p { margin: 0.35rem 0 0.7rem; }
-    .kicker { font-family: Calibri, "Segoe UI", sans-serif; letter-spacing: 0.14em; font-size: 10pt; margin: 0 0 0.4rem; }
-    .cover { page-break-after: always; min-height: 70vh; padding-top: 18vh; }
-    .meta { border-collapse: collapse; margin-top: 1.4rem; }
-    .meta th { text-align: left; font-family: Calibri, "Segoe UI", sans-serif; font-weight: 600; padding: 0.2rem 1rem 0.2rem 0; vertical-align: top; }
-    .meta td { padding: 0.2rem 0; }
-    table.findings { width: 100%; border-collapse: collapse; margin: 0.6rem 0 1rem; font-family: Calibri, "Segoe UI", sans-serif; font-size: 10.5pt; }
-    table.findings th, table.findings td { border: 1px solid #bbb; padding: 0.35rem 0.45rem; text-align: left; vertical-align: top; }
-    table.findings th { background: #f3f3f3; }
-    table.flags { table-layout: fixed; }
-    table.flags th, table.flags td { word-break: break-word; overflow-wrap: anywhere; }
-    .codeblock { margin: 0.3rem 0 0.8rem; }
-    .codelabel { font-family: Calibri, "Segoe UI", sans-serif; font-size: 10pt; margin: 0 0 0.2rem; }
-    pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: Consolas, "Courier New", monospace; font-size: 10pt; line-height: 1.4; background: #f3f3f3; border: 1px solid #ddd; padding: 0.6rem 0.7rem; margin: 0; }
-    pre code { font-family: inherit; }
-    a { color: #14355c; }
-    .ref { font-family: Calibri, "Segoe UI", sans-serif; }
-    .prose { white-space: pre-wrap; font-family: Consolas, "Courier New", monospace; font-size: 10pt; line-height: 1.4; background: #f6f6f6; padding: 0.6rem 0.7rem; margin: 0.3rem 0 0.8rem; }
-    .reached { font-family: Calibri, "Segoe UI", sans-serif; }
-    figure { margin: 0.45rem 0 0.9rem; break-inside: avoid; page-break-inside: avoid; }
-    img { max-width: 100%; height: auto; border: 1px solid #ccc; }
-    figcaption { font-family: Calibri, "Segoe UI", sans-serif; font-size: 10pt; margin-top: 0.3rem; }
-    .missing { font-family: Calibri, "Segoe UI", sans-serif; }
-    ul { margin: 0.3rem 0 0.8rem; padding-left: 1.2rem; }
-  </style>
+  <style>${themeDocumentCss(theme)}</style>
 </head>
-<body>
+<body class="chrome-${theme.chrome} rule-${theme.headingRule} table-${theme.table} code-${theme.code} cap-${theme.caption}">
+<header class="letterhead">
+  ${lockup}
+  <span>OSCP Exam Report</span>
+</header>
 <main>
-  <section class="cover">
-    <p class="kicker">OFFENSIVE SECURITY</p>
-    <h1>OSCP Exam Report</h1>
+  <section class="cover cover-${theme.cover}">
+    <div>
+      ${coverLockup}
+      <p class="kicker">${BRAND_KICKER}</p>
+      <h1>OSCP Exam Report</h1>
+    </div>
     <table class="meta">
       <tr><th>Student</th><td>${esc(report.name.trim() || "Not recorded")}</td></tr>
       <tr><th>OSID</th><td>${esc(normaliseOsid(report.osid))}</td></tr>
@@ -287,6 +220,10 @@ export function reportHtml(report: ExamReport, shots: Map<string, ShotFile>): st
   <p>${esc(scoreCaveat(report.examDate))}</p>
   ${refs.length ? `<h2>9. References</h2><ul>${refs.map((ref) => `<li><a href="${esc(ref.url)}" rel="noopener noreferrer">${esc(ref.title)}</a> — ${esc(ref.host)}</li>`).join("")}</ul>` : ""}
 </main>
+<footer class="colophon">
+  <span>${BRAND_CONFIDENTIAL}</span>
+  <span>${esc(normaliseOsid(report.osid))}</span>
+</footer>
 </body>
 </html>`;
 }
