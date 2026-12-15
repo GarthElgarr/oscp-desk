@@ -315,6 +315,56 @@ test("the status line names the last version, when it was written, and the next 
   );
 });
 
+test("a backup round-trips code and links, and an older step without blocks still loads", () => {
+  const { report, shots } = sample();
+  report.hosts[0].privescSteps = [
+    {
+      id: "p",
+      text: "sudo -l",
+      shots: [{ id: "shot-priv", caption: "root" }],
+      blocks: [
+        { id: "t", kind: "text", text: "sudo -l" },
+        { id: "c", kind: "code", label: "vim", language: "bash", code: "!/bin/sh" },
+        { id: "s", kind: "shot", shotId: "shot-priv", caption: "root" },
+        {
+          id: "l",
+          kind: "link",
+          title: "GTFOBins",
+          url: "https://gtfobins.github.io/gtfobins/vim/",
+        },
+      ],
+    },
+  ];
+  const withShots = new Map(shots);
+  withShots.set("shot-priv", { dataUrl: JPEG, w: 320, h: 200 });
+  const raw = serialiseBackup(report, withShots, 2, WHEN);
+  const parsed = parseBackup(raw);
+  assert.ok(parsed);
+  const code = parsed.report.hosts[0].privescSteps[0].blocks?.[1];
+  assert.equal(code?.kind, "code");
+  if (code?.kind === "code") assert.equal(code.code, "!/bin/sh");
+  assert.equal(parsed.report.hosts[0].privescSteps[0].blocks?.[3].kind, "link");
+  assert.deepEqual(parsed.shots["shot-priv"], { dataUrl: JPEG, w: 320, h: 200 });
+
+  const old = JSON.parse(raw) as {
+    report: { hosts: Array<Record<string, Array<Record<string, unknown>>>> };
+  };
+  for (const host of old.report.hosts) {
+    for (const key of ["enumerationSteps", "footholdSteps", "privescSteps"]) {
+      for (const step of host[key] ?? []) delete step.blocks;
+    }
+  }
+  const restored = parseBackup(JSON.stringify(old));
+  assert.ok(restored);
+  const step = restored.report.hosts[0].privescSteps[0];
+  assert.equal(step.text, "sudo -l");
+  assert.equal(step.shots[0].caption, "root");
+  assert.deepEqual(
+    step.blocks?.map((block) => block.kind),
+    ["text", "shot"],
+  );
+});
+
 test("browser backups keep the newest copies only", () => {
   assert.deepEqual(versionsToDrop([1, 2, 3, 4, 5], 3), [1, 2]);
   assert.deepEqual(versionsToDrop([5, 1, 5, 2], FALLBACK_BACKUP_CAP), []);

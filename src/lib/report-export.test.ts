@@ -294,6 +294,84 @@ test("a step description is exported before its screenshots", () => {
   assert.ok(Number(placed[2]) > 40);
 });
 
+test("privilege escalation steps are exported even when proof.txt was not reached", () => {
+  const report = blankReport();
+  const host = report.hosts[0];
+  host.ip = "10.10.10.4";
+  host.hostname = "PRIVESC";
+  host.access = "local";
+  host.accessSet = true;
+  host.privescSteps = [
+    {
+      id: "p",
+      text: "",
+      shots: [],
+      blocks: [
+        { id: "t", kind: "text", text: "PRIV-ESC-STEP" },
+        { id: "c", kind: "code", label: "vim", language: "bash", code: "sudo vim </code><script>" },
+        { id: "s", kind: "shot", shotId: "shot-priv", caption: "root id and proof" },
+        { id: "l", kind: "link", title: "<b>GTFOBins</b>", url: "https://gtfobins.github.io/gtfobins/vim/" },
+        { id: "bad", kind: "link", title: "bad", url: "javascript:alert(1)" },
+      ],
+    },
+  ];
+  const html = reportHtml(report, new Map());
+  const priv = html.slice(html.indexOf("Privilege escalation"), html.indexOf("Exploit code"));
+  assert.equal(priv.includes("Privilege escalation was not reached."), false);
+  assert.ok(priv.indexOf("PRIV-ESC-STEP") < priv.indexOf("<pre><code>"));
+  assert.ok(priv.indexOf("<pre><code>") < priv.indexOf("root id and proof"));
+  assert.ok(priv.indexOf("root id and proof") < priv.indexOf("gtfobins.github.io"));
+  assert.match(priv, /&lt;\/code&gt;&lt;script&gt;/);
+  assert.equal(priv.includes("<script>"), false);
+  assert.match(priv, /href="https:\/\/gtfobins\.github\.io\/gtfobins\/vim\/"/);
+  assert.equal(priv.includes('href="javascript:'), false);
+  assert.match(priv, /&lt;b&gt;GTFOBins&lt;\/b&gt;/);
+  const md = reportMarkdown(report);
+  const mdPriv = md.slice(md.indexOf("Privilege escalation"), md.indexOf("Exploit code"));
+  assert.equal(mdPriv.includes("Privilege escalation was not reached."), false);
+  assert.ok(mdPriv.indexOf("PRIV-ESC-STEP") < mdPriv.indexOf("```bash"));
+  assert.ok(mdPriv.indexOf("```bash") < mdPriv.indexOf("root id and proof"));
+  assert.match(mdPriv, /\[<b>GTFOBins<\/b>\]\(https:\/\/gtfobins\.github\.io\/gtfobins\/vim\/\)/);
+  assert.equal(md.includes("](javascript:"), false);
+  assert.match(md, /## 9\. References/);
+  const pdf = Buffer.from(buildReportPdf(report, new Map())).toString("latin1");
+  assert.ok(pdf.indexOf("PRIV-ESC-STEP") < pdf.indexOf("sudo vim"));
+  assert.equal(pdf.includes("Privilege escalation was not reached."), false);
+  assert.match(pdf, /\/URI \(https:\/\/gtfobins\.github\.io\/gtfobins\/vim\/\)/);
+  assert.equal(pdf.includes("/URI (javascript:"), false);
+});
+
+test("the flags table sits above the introduction and keeps long flags", () => {
+  const report = blankReport();
+  const host = report.hosts[0];
+  host.hostname = "FLAGBOX";
+  host.ip = "10.9.9.9";
+  host.localFlag = "L".repeat(90);
+  host.proofFlag = "";
+  report.hosts[3].hostname = "DC";
+  report.hosts[3].ip = "10.9.9.10";
+  report.hosts[3].proofFlag = "proof-dc";
+  for (const body of [reportHtml(report, new Map()), reportMarkdown(report)]) {
+    const flagsAt = body.indexOf("FLAGBOX");
+    const introAt = body.indexOf("1. Introduction");
+    const summaryAt = body.indexOf("2. High-level summary");
+    assert.ok(flagsAt > 0 && flagsAt < introAt && introAt < summaryAt);
+    assert.ok(body.indexOf("DC") < introAt);
+    assert.ok(body.indexOf("DC") > flagsAt);
+    assert.match(body, /Not obtained/);
+    assert.equal(body.slice(summaryAt, summaryAt + 400).includes("<table"), false);
+    assert.equal(body.slice(summaryAt, summaryAt + 200).includes("| Host |"), false);
+  }
+  const pdf = Buffer.from(buildReportPdf(report, new Map())).toString("latin1");
+  const flagStart = pdf.indexOf("L".repeat(20));
+  const flagEnd = pdf.indexOf("L".repeat(20), flagStart + 21);
+  assert.ok(flagStart > 0);
+  assert.ok(flagEnd > flagStart);
+  assert.ok(pdf.indexOf("1. Introduction") > flagStart);
+  assert.ok(pdf.indexOf("proof-dc") < pdf.indexOf("1. Introduction"));
+  assert.equal(pdf.includes("L".repeat(20) + "..."), false);
+});
+
 test("markdown carries the methodologies, the set, and the score caveat", () => {
   const report = blankReport();
   report.hosts[0].ip = "10.10.10.10";
@@ -301,7 +379,9 @@ test("markdown carries the methodologies, the set, and the score caveat", () => 
   report.rawPoints = "Raw total: 20";
   const md = reportMarkdown(report);
   assert.match(md, /## 4\. Methodologies/);
-  assert.match(md, /\| Set \|/);
+  assert.match(md, /\| local\.txt \|/);
+  assert.ok(md.indexOf("## Flags") < md.indexOf("## 1. Introduction"));
+  assert.equal(md.includes("| Set |"), false);
   assert.match(md, /scales that total/);
   assert.match(md, /nmap then the service cards/);
 });
