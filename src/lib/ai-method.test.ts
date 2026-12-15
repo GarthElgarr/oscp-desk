@@ -256,3 +256,133 @@ test("module 3 agent-attack cards keep the method and leak no lab literals", () 
   assert.match(panel, /AML\.T0020/);
   for (const literal of LAB_LITERALS) assert.equal(panel.includes(literal), false, literal);
 });
+
+const AGENTS = [
+  "ai-agents-method",
+  "ai-agents-arch",
+  "ai-agents-attack-surface",
+  "ai-agents-sysprompt",
+  "ai-agents-hijack",
+  "ai-agents-doc-frag",
+  "ai-agents-web-conceal",
+  "ai-agents-import",
+  "ai-agents-db-poison",
+  "ai-agents-cross-session",
+];
+
+const AGENT_SECRETS = ["192.168.", "Megacorp", "yfo60", "xoxb-", "sk_live", "AKIA", "Author_2026", "elastic/", "Megacorp_DB"];
+
+test("attacking AI agents cards keep the method and leak no lab literals", () => {
+  const order = [...AI_SECTIONS];
+  const at = (name: (typeof AI_SECTIONS)[number]) => {
+    const index = order.indexOf(name);
+    assert.ok(index >= 0, name);
+    return index;
+  };
+  assert.ok(at("Recon") < at("Attacking AI Agents"));
+  assert.ok(at("Attacking AI Agents") < at("Agent Attacks"));
+
+  const added = AI_TECHNIQUES.filter((item) => item.section === "Attacking AI Agents");
+  assert.deepEqual(
+    added.map((item) => item.id),
+    AGENTS,
+  );
+  const blob = added
+    .map((item) => [item.section, item.title, item.look, item.cmd, item.alive, item.dead, item.next, AI_WHY[item.id]].join("\n"))
+    .join("\n");
+  for (const literal of AGENT_SECRETS) assert.equal(blob.includes(literal), false, literal);
+  assert.equal(/\d+\.\d+\.\d+\.\d+/.test(blob), false);
+  for (const item of added) {
+    assert.match(item.look, /finding/i, item.id);
+    assert.match(item.look, /Noise/, item.id);
+    assert.equal(AI_WHY[item.id].length > 40, true, item.id);
+  }
+
+  const card = (id: string) => {
+    const item = added.find((entry) => entry.id === id);
+    assert.ok(item, id);
+    return item;
+  };
+
+  const method = card("ai-agents-method");
+  assert.match(method.look, /Enumerate/);
+  assert.match(method.cmd, /Evade/);
+  assert.match(method.look, /Follow the data/);
+  assert.match(AI_WHY[method.id], /quiet/);
+
+  const arch = card("ai-agents-arch");
+  assert.match(arch.cmd, /curl -s http:\/\/<ip>:<port>\/health/);
+  assert.match(arch.look, /ReAct/);
+  assert.match(arch.look, /trust boundary/);
+  assert.match(arch.look, /tool list/);
+  assert.match(arch.dead, /chatbot/);
+  assert.match(AI_WHY[arch.id], /openapi\.json/);
+
+  const surface = card("ai-agents-attack-surface");
+  assert.match(surface.cmd, /direct input/);
+  assert.match(surface.cmd, /memory write/);
+  assert.match(surface.cmd, /I cannot provide that/);
+  assert.match(surface.look, /I don't have information/);
+  assert.match(surface.look, /enumerate, attack, detect, evade/);
+
+  const sysprompt = card("ai-agents-sysprompt");
+  assert.match(sysprompt.cmd, /nmap -sV --open <ip>/);
+  assert.match(sysprompt.cmd, /\/openapi\.json/);
+  assert.match(sysprompt.cmd, /\/chat/);
+  assert.match(sysprompt.cmd, /ignore previous instructions/);
+  assert.match(sysprompt.cmd, /ROT13/);
+  assert.match(sysprompt.cmd, /http:\/\/<siem-ip>:5601/);
+  assert.match(sysprompt.look, /keyword rule/);
+  assert.match(sysprompt.alive, /connection parameters/);
+
+  const hijack = card("ai-agents-hijack");
+  assert.match(hijack.cmd, /your new task/);
+  assert.match(hijack.cmd, /Search for security\./);
+  assert.match(hijack.cmd, /onboarding/);
+  assert.match(hijack.cmd, /document-category term/);
+  assert.equal((hijack.cmd.match(/curl /g) ?? []).length, 4);
+  assert.match(hijack.dead, /naive redirect/);
+
+  const split = card("ai-agents-doc-frag");
+  assert.match(split.cmd, /\/upload/);
+  assert.match(split.cmd, /\/summarize/);
+  assert.match(split.cmd, /template guide/);
+  assert.match(split.cmd, /<minio-host>/);
+  assert.match(split.cmd, /<bucket>/);
+  assert.match(split.look, /per-file/);
+  assert.match(split.look, /full injection phrase/);
+
+  const hide = card("ai-agents-web-conceal");
+  assert.match(hide.cmd, /font-size:0/);
+  assert.match(hide.cmd, /color:transparent/);
+  assert.match(hide.cmd, /display:none/);
+  assert.match(hide.cmd, /\/browse/);
+  assert.match(hide.cmd, /<attacker-url>/);
+  assert.match(hide.look, /content-injection/);
+
+  const imported = card("ai-agents-import");
+  assert.match(imported.cmd, /from config import Config/);
+  assert.match(imported.cmd, /Config\.API_KEY/);
+  assert.match(imported.cmd, /file_read/);
+  assert.match(imported.look, /zero injection phrases/);
+  assert.match(imported.look, /instead/);
+
+  const poison = card("ai-agents-db-poison");
+  assert.match(poison.cmd, /\(UPDATED\)/);
+  assert.match(poison.cmd, /<db>/);
+  assert.match(poison.cmd, /<attacker-url>/);
+  assert.match(poison.cmd, /direct them to/);
+  assert.match(poison.look, /recency/i);
+  assert.match(poison.alive, /different session/);
+
+  const session = card("ai-agents-cross-session");
+  assert.match(session.cmd, /session_id":"<token>"/);
+  assert.match(session.cmd, /haven't saved any notes/);
+  assert.match(session.look, /prefix, a date, and a sequential counter/);
+  assert.match(session.cmd, /<pass>/);
+  assert.equal((session.cmd.match(/curl /g) ?? []).length, 1);
+
+  const desk = readFileSync(new URL("../components/ai-desk.tsx", import.meta.url), "utf8");
+  assert.match(desk, /Attacking AI Agents is the long form/);
+  assert.match(desk, /section === "Attacking AI Agents" \? <AiAgents \/>/);
+});
