@@ -7,9 +7,11 @@ import { getNotes, getNotesServer, subscribeNotes } from "@/lib/notes";
 
 const control = "min-h-11 w-full rounded-lg border border-border bg-bg px-3 text-sm text-fg outline-none";
 
-function boxName(id: string, notes: { id: string; title: string }[]): string {
-  const title = notes.find((note) => note.id === id)?.title.trim();
-  return title || "Untitled box";
+function boxName(id: string, notes: { id: string; title: string; boxIp?: string }[]): string {
+  const note = notes.find((item) => item.id === id);
+  const title = note?.title.trim() || "Untitled box";
+  const ip = note?.boxIp?.trim();
+  return ip ? `${title} · ${ip}` : title;
 }
 
 export function LootPick({

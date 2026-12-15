@@ -23,6 +23,7 @@ import {
   stepBlocks,
   stepShotMetas,
   withStepBlocks,
+  REPORT_EXTERNAL_EVENT,
   REPORT_STORE_KEY,
   reachedLabel,
   reachedWarning,
@@ -45,6 +46,7 @@ import {
 import { reportHtml } from "@/lib/report-html";
 import { reportMarkdown } from "@/lib/report-md";
 import { buildReportPdf } from "@/lib/report-pdf";
+import { TERM_HINT, wrapTermSelection } from "@/lib/report-term";
 import { packCommands } from "@/lib/exam-rules";
 import { previewPathPrefix } from "@/lib/preview-path-prefix";
 import { ScreenshotCrop } from "@/components/screenshot-crop";
@@ -84,6 +86,70 @@ import {
 const input = "w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-fg outline-none";
 const area = `${input} min-h-28 font-mono text-xs leading-relaxed`;
 const stepArea = `${input} min-h-20 font-mono text-xs leading-relaxed`;
+
+function TextTermField({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (text: string) => void;
+}) {
+  const areaRef = useRef<HTMLTextAreaElement>(null);
+  const selection = useRef({ start: 0, end: 0 });
+  const pending = useRef<{ start: number; end: number } | null>(null);
+
+  function remember() {
+    const el = areaRef.current;
+    if (!el) return;
+    selection.current = { start: el.selectionStart ?? 0, end: el.selectionEnd ?? 0 };
+  }
+
+  function applyWrap() {
+    const el = areaRef.current;
+    const live = Boolean(el && document.activeElement === el);
+    const start = live ? (el?.selectionStart ?? 0) : selection.current.start;
+    const end = live ? (el?.selectionEnd ?? 0) : selection.current.end;
+    const next = wrapTermSelection(value, start, end);
+    pending.current = { start: next.start, end: next.end };
+    onChange(next.text);
+  }
+
+  useEffect(() => {
+    const sel = pending.current;
+    const el = areaRef.current;
+    if (!sel || !el) return;
+    pending.current = null;
+    el.focus();
+    el.setSelectionRange(sel.start, sel.end);
+    selection.current = sel;
+  }, [value]);
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div>
+        <button
+          type="button"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={applyWrap}
+          className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-fg"
+        >
+          Terminal
+        </button>
+      </div>
+      <textarea
+        ref={areaRef}
+        className={stepArea}
+        value={value}
+        placeholder="What you ran, what came back, and which user you were."
+        onSelect={remember}
+        onKeyUp={remember}
+        onClick={remember}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      <p className="text-xs text-muted">{TERM_HINT}</p>
+    </div>
+  );
+}
 
 function reportShotIds(current: ExamReport): string[] {
   return current.hosts.flatMap((host) => hostShotList(host).map((shot) => shot.id));
@@ -403,16 +469,12 @@ function PhaseWalk({
                   </div>
                 </div>
                 {block.kind === "text" ? (
-                  <textarea
-                    className={stepArea}
+                  <TextTermField
                     value={block.text}
-                    placeholder="What you ran, what came back, and which user you were."
-                    onChange={(event) =>
+                    onChange={(text) =>
                       commit(
                         blocks.map((item) =>
-                          item.id === block.id && item.kind === "text"
-                            ? { ...item, text: event.target.value }
-                            : item,
+                          item.id === block.id && item.kind === "text" ? { ...item, text } : item,
                         ),
                       )
                     }
@@ -602,20 +664,30 @@ export function ReportWriter() {
   }, []);
 
   // The report can be open in the desk and in its own tab. Pick up edits made in the other one,
-  // so a stale copy here never writes over them.
+  // so a stale copy here never writes over them. Send to report writes from this same tab.
   useEffect(() => {
-    function onStorage(event: StorageEvent) {
-      if (event.key !== REPORT_STORE_KEY || event.newValue === null) return;
-      const next = loadReport();
-      if (!next) return;
+    function apply(next: ExamReport) {
       setReport(next);
       const ids = assetIds(next);
       void loadShots(ids)
         .then((loaded) => setShots((current) => new Map([...current, ...loaded])))
         .catch(() => undefined);
     }
+    function onStorage(event: StorageEvent) {
+      if (event.key !== REPORT_STORE_KEY || event.newValue === null) return;
+      const next = loadReport();
+      if (next) apply(next);
+    }
+    function onExternal() {
+      const next = loadReport();
+      if (next) apply(next);
+    }
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    window.addEventListener(REPORT_EXTERNAL_EVENT, onExternal);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(REPORT_EXTERNAL_EVENT, onExternal);
+    };
   }, []);
 
   useEffect(() => {

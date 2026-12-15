@@ -64,8 +64,19 @@ const HEX_DUMP = cssPre(`0000  4b 65 72 62  Kerb
 
 function chip(theme: ReportTheme, extra: string): string {
   return `
-    code.inline-code { font-family: ${MONO}; ${extra} }
-    pre.term { font-family: ${MONO}; ${extra} }
+    /* ${theme.id} command chrome */
+    .kind-hacker code.inline-code { font-family: ${MONO}; ${extra} }
+    .kind-hacker pre.term { font-family: ${MONO}; ${extra} }
+    .kind-hacker pre.term .term-label {
+      font-family: ${MONO};
+      color: inherit;
+      background: transparent;
+      border: 0;
+      box-shadow: none;
+      text-shadow: none;
+      letter-spacing: 0.08em;
+      font-weight: 650;
+    }
   `;
 }
 

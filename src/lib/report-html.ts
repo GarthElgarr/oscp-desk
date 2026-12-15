@@ -29,6 +29,7 @@ import {
   type ShotMeta,
   type WalkStep,
 } from "./report-model.ts";
+import { termHasMarkup, termTextHtml } from "./report-term.ts";
 
 export type ShotFile = { dataUrl: string; w: number; h: number };
 
@@ -54,6 +55,14 @@ function block(text: string, empty: string): string {
   const body = text.trim() || empty.trim();
   if (!body) return "";
   return `<div class="prose">${esc(body)}</div>`;
+}
+
+/** Step TEXT blocks. Plain text stays one prose div. Paired terminal marks become code. */
+function textBlock(text: string): string {
+  const body = text.trim();
+  if (!body) return "";
+  if (!termHasMarkup(body)) return `<div class="prose">${esc(body)}</div>`;
+  return termTextHtml(body);
 }
 
 function flagLine(label: string, value: string): string {
@@ -95,7 +104,7 @@ function linkHtml(link: LinkBlock): string {
 function stepBody(step: WalkStep, shots: Map<string, ShotFile>, numbers: Map<string, number>): string {
   const parts: string[] = [];
   for (const item of exportBlocks(step)) {
-    if (item.kind === "text") parts.push(block(item.text, ""));
+    if (item.kind === "text") parts.push(textBlock(item.text));
     else if (item.kind === "code") parts.push(codeHtml(item));
     else if (item.kind === "link") parts.push(linkHtml(item));
     else parts.push(figures([{ id: item.shotId, caption: item.caption }], shots, numbers));

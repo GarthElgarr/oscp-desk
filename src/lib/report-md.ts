@@ -64,6 +64,7 @@ function phasePart(
   visible.forEach((step, index) => {
     lines.push(`##### Step ${index + 1}`, "");
     for (const block of exportBlocks(step)) {
+      // Terminal marks stay Markdown: paired backticks and ``` fences.
       if (block.kind === "text") lines.push(block.text.trim(), "");
       else if (block.kind === "code") {
         const label = [block.label.trim(), block.language.trim()].filter(Boolean).join(" · ");
