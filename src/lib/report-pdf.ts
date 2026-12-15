@@ -8,6 +8,7 @@ import {
   resolveTheme,
 } from "./report-theme.ts";
 import { exportBlocks, figureCaption, figureMap, flagRows, hostKindIndex, hostLabel, hostStarted, hostTitle, httpUrl, normaliseOsid, privescPlaceholder, reachedLabel, reportReferences, scoreCaveat, stepsForExport, type ExamReport, type HostReport, type WalkStep } from "./report-model.ts";
+import { parseTermText, termHasMarkup, type TermRun } from "./report-term.ts";
 
 export type JpegShot = { jpeg: Uint8Array; w: number; h: number };
 
@@ -29,7 +30,7 @@ const WIDTHS: Record<string, number> = {
   "{": 334, "|": 260, "}": 334, "~": 584,
 };
 
-type Font = "F1" | "F2" | "F3";
+type Font = "F1" | "F2" | "F3" | "F4";
 
 function normalize(input: string): string {
   const mapped = input
@@ -100,6 +101,109 @@ function wrap(text: string, size: number, mono: boolean, max: number): string[] 
   return lines.length ? lines : [""];
 }
 
+type TermPiece = { text: string; code: boolean };
+
+function wrapTermPieces(pieces: TermPiece[], size: number, max: number): TermPiece[][] {
+  const tokens: TermPiece[] = [];
+  for (const piece of pieces) {
+    for (const part of piece.text.split(/(\s+)/)) {
+      if (part) tokens.push({ text: part, code: piece.code });
+    }
+  }
+  const lines: TermPiece[][] = [];
+  let line: TermPiece[] = [];
+  let width = 0;
+
+  function pushLine() {
+    while (line.length) {
+      const last = line[line.length - 1];
+      const trimmed = last.text.replace(/\s+$/, "");
+      if (trimmed === last.text) break;
+      if (!trimmed) line.pop();
+      else last.text = trimmed;
+    }
+    lines.push(line);
+    line = [];
+    width = 0;
+  }
+
+  function add(text: string, code: boolean) {
+    if (!text) return;
+    const last = line[line.length - 1];
+    if (last && last.code === code) last.text += text;
+    else line.push({ text, code });
+    width += textWidth(text, size, true);
+  }
+
+  for (const token of tokens) {
+    const tokenWidth = textWidth(token.text, size, true);
+    if (/^\s+$/.test(token.text)) {
+      if (!line.length || width + tokenWidth <= max) {
+        if (tokenWidth <= max) add(token.text, token.code);
+      }
+      continue;
+    }
+    if (line.length && width + tokenWidth > max) pushLine();
+    if (tokenWidth <= max) {
+      add(token.text, token.code);
+      continue;
+    }
+    let chunk = "";
+    for (const ch of token.text) {
+      if (textWidth(chunk + ch, size, true) > max && chunk) {
+        add(chunk, token.code);
+        pushLine();
+        chunk = ch;
+      } else chunk += ch;
+    }
+    if (chunk) add(chunk, token.code);
+  }
+  if (line.length || !lines.length) pushLine();
+  return lines;
+}
+
+function layoutTermLines(runs: TermRun[], size: number, max: number): TermPiece[][] {
+  const source: TermPiece[][] = [[]];
+  function push(text: string, code: boolean) {
+    const normalized = normalize(text);
+    if (!normalized) return;
+    const row = source[source.length - 1];
+    const last = row[row.length - 1];
+    if (last && last.code === code) last.text += normalized;
+    else row.push({ text: normalized, code });
+  }
+  for (const run of runs) {
+    const parts = run.text.split("\n");
+    parts.forEach((part, index) => {
+      if (index > 0) source.push([]);
+      push(part, run.type === "code");
+    });
+  }
+  const lines: TermPiece[][] = [];
+  for (const row of source) {
+    if (!row.length) lines.push([]);
+    else lines.push(...wrapTermPieces(row, size, max));
+  }
+  return lines.length ? lines : [[]];
+}
+
+function reportHasTermLabel(report: ExamReport): boolean {
+  for (const host of report.hosts) {
+    const phases = [host.enumerationSteps, host.footholdSteps, host.privescSteps];
+    for (const steps of phases) {
+      for (const step of steps) {
+        for (const block of exportBlocks(step)) {
+          if (block.kind !== "text") continue;
+          const body = block.text.trim();
+          if (!body || !termHasMarkup(body)) continue;
+          if (parseTermText(body).some((segment) => segment.type === "fence" && segment.info)) return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 function pdfString(text: string): string {
   let out = "(";
   for (const ch of normalize(text)) {
@@ -168,7 +272,10 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
   const tableHead = pdfColor(theme.tableHead);
   const tableLine = pdfColor(theme.tableLine);
   const codeBg = pdfColor(theme.codeBg);
+  const codeInk = pdfColor(theme.codeInk);
   const link = pdfColor(theme.link);
+  const courierBoldIsHeading = pdfHeadingFont(theme) === "Courier-Bold";
+  const embedTermBold = !courierBoldIsHeading && reportHasTermLabel(report);
   const accentInk = pdfColor(theme.accentInk);
   const logo = report.logoId ? shots.get(report.logoId) : undefined;
   const logoOk = validJpeg(logo);
@@ -323,6 +430,122 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
       });
       y = bottom - 8;
       index += slice.length;
+    }
+  }
+
+  function paintFence(info: string, text: string) {
+    const label = info.trim();
+    const labelLines = label ? wrap(label, 8, true, CONTENT_W - 16) : [];
+    const bodyLines = wrap(text, 9, true, CONTENT_W - 16);
+    const rows = [
+      ...labelLines.map((line) => ({ text: line, label: true })),
+      ...bodyLines.map((line) => ({ text: line, label: false })),
+    ];
+    if (!rows.length) rows.push({ text: "", label: false });
+    let index = 0;
+    while (index < rows.length) {
+      if (y - 24 < 52) page();
+      const fit = Math.max(1, Math.floor((y - 52 - 12) / 12));
+      const slice = rows.slice(index, index + fit);
+      const height = slice.length * 12 + 12;
+      const top = y;
+      const bottom = y - height;
+      cur().cmds.push(`${codeBg} rg`, `${LEFT} ${bottom.toFixed(2)} ${CONTENT_W} ${height.toFixed(2)} re f`);
+      cur().cmds.push(`${accent} rg`, `${LEFT} ${bottom.toFixed(2)} 3 ${height.toFixed(2)} re f`);
+      cur().cmds.push(`${accent} RG`, "0.8 w", `${LEFT} ${bottom.toFixed(2)} ${CONTENT_W} ${height.toFixed(2)} re S`);
+      slice.forEach((row, rowIndex) => {
+        if (!row.text) return;
+        const baseline = top - 14 - rowIndex * 12;
+        if (row.label) {
+          const font: Font = courierBoldIsHeading ? "F2" : "F4";
+          cur().cmds.push(
+            `${accent} rg`,
+            "BT",
+            `/${font} 8 Tf`,
+            `1 0 0 1 ${LEFT + 8} ${baseline.toFixed(2)} Tm`,
+            `${pdfString(row.text)} Tj`,
+            "ET",
+          );
+        } else {
+          cur().cmds.push(
+            `${codeInk} rg`,
+            "BT",
+            "/F3 9 Tf",
+            `1 0 0 1 ${LEFT + 8} ${baseline.toFixed(2)} Tm`,
+            `${pdfString(row.text)} Tj`,
+            "ET",
+          );
+        }
+      });
+      y = bottom - 8;
+      index += slice.length;
+    }
+  }
+
+  function paintProseRuns(runs: TermRun[]) {
+    const joined = runs.map((run) => run.text).join("");
+    if (!joined.trim()) return;
+    if (runs.every((run) => run.type === "text")) {
+      prose(joined, "");
+      return;
+    }
+    const lines = layoutTermLines(runs, 9, CONTENT_W - 16);
+    const inlineBg = mixPdf(theme.codeBg, theme.accent, 0.18);
+    let index = 0;
+    while (index < lines.length) {
+      if (y - 24 < 52) page();
+      const fit = Math.max(1, Math.floor((y - 52 - 12) / 12));
+      const slice = lines.slice(index, index + fit);
+      const height = slice.length * 12 + 12;
+      const top = y;
+      const bottom = y - height;
+      if (theme.code !== "outline") {
+        cur().cmds.push(`${codeBg} rg`, `${LEFT} ${bottom.toFixed(2)} ${CONTENT_W} ${height.toFixed(2)} re f`);
+      }
+      if (theme.code === "bar") {
+        cur().cmds.push(`${accent} rg`, `${LEFT} ${bottom.toFixed(2)} 3 ${height.toFixed(2)} re f`);
+      } else {
+        cur().cmds.push(`${tableLine} RG`, "0.4 w", `${LEFT} ${bottom.toFixed(2)} ${CONTENT_W} ${height.toFixed(2)} re S`);
+      }
+      slice.forEach((pieces, rowIndex) => {
+        if (!pieces.length) return;
+        const baseline = top - 14 - rowIndex * 12;
+        let cursor = LEFT + 8;
+        for (const piece of pieces) {
+          if (!piece.text) continue;
+          const width = textWidth(piece.text, 9, true);
+          if (piece.code) {
+            cur().cmds.push(
+              `${inlineBg} rg`,
+              `${cursor.toFixed(2)} ${(baseline - 2).toFixed(2)} ${Math.max(width, 1).toFixed(2)} 11 re f`,
+            );
+          }
+          cur().cmds.push(
+            `${piece.code ? codeInk : ink} rg`,
+            "BT",
+            "/F3 9 Tf",
+            `1 0 0 1 ${cursor.toFixed(2)} ${baseline.toFixed(2)} Tm`,
+            `${pdfString(piece.text)} Tj`,
+            "ET",
+          );
+          cursor += width;
+        }
+      });
+      y = bottom - 8;
+      index += slice.length;
+    }
+  }
+
+  function paintText(text: string) {
+    const body = text.trim();
+    if (!body) return;
+    if (!termHasMarkup(body)) {
+      prose(body, "");
+      return;
+    }
+    for (const segment of parseTermText(body)) {
+      if (segment.type === "fence") paintFence(segment.info, segment.text);
+      else paintProseRuns(segment.runs);
     }
   }
 
@@ -497,7 +720,7 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
     visible.forEach((step, index) => {
       heading(`Step ${index + 1}`, 11, 6);
       for (const block of exportBlocks(step)) {
-        if (block.kind === "text") prose(block.text, "");
+        if (block.kind === "text") paintText(block.text);
         else if (block.kind === "code") {
           const head = [block.label.trim(), block.language.trim()].filter(Boolean).join(" · ");
           if (head) line(head, theme.kind === "hacker" ? "F3" : "F1", 9, theme.kind === "hacker", "0.25 0.25 0.25");
@@ -674,10 +897,15 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
     enc(`<< /Type /Font /Subtype /Type1 /BaseFont /${pdfHeadingFont(theme)} /Encoding /WinAnsiEncoding >>`),
     enc("<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>"),
   ];
+  if (embedTermBold) {
+    fonts.push(enc("<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold /Encoding /WinAnsiEncoding >>"));
+  }
+  const fontRes = `/F1 3 0 R /F2 4 0 R /F3 5 0 R${embedTermBold ? " /F4 6 0 R" : ""}`;
+  const firstPageObj = 3 + fonts.length;
   const pageObjs: Uint8Array[] = [];
   const contentObjs: Uint8Array[] = [];
   const imageObjs: Uint8Array[] = [];
-  let nextId = 6 + pages.length * 2;
+  let nextId = firstPageObj + pages.length * 2;
   for (const item of pages) {
     for (const image of item.images) {
       image.ref = nextId;
@@ -688,7 +916,7 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
     }
   }
   pages.forEach((item, index) => {
-    const contentId = 7 + index * 2;
+    const contentId = firstPageObj + 1 + index * 2;
     const xobjects = item.images.map((image) => `/${image.name} ${image.ref} 0 R`).join(" ");
     const annots = item.links
       .map(
@@ -696,14 +924,14 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
           `<< /Type /Annot /Subtype /Link /Rect [${link.x.toFixed(2)} ${link.y.toFixed(2)} ${(link.x + link.w).toFixed(2)} ${(link.y + link.h).toFixed(2)}] /Border [0 0 0] /A << /S /URI /URI ${pdfString(link.url)} >> >>`,
       )
       .join(" ");
-    const dict = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> /XObject << ${xobjects} >> >> ${annots ? `/Annots [${annots}] ` : ""}/Contents ${contentId} 0 R >>`;
+    const dict = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Resources << /Font << ${fontRes} >> /XObject << ${xobjects} >> >> ${annots ? `/Annots [${annots}] ` : ""}/Contents ${contentId} 0 R >>`;
     pageObjs.push(enc(dict));
     const stream = item.cmds.join("\n");
     const streamBytes = enc(stream);
     contentObjs.push(concat([enc(`<< /Length ${streamBytes.length} >>\nstream\n`), streamBytes, enc("\nendstream")]));
   });
 
-  const kids = pages.map((_, index) => `${6 + index * 2} 0 R`).join(" ");
+  const kids = pages.map((_, index) => `${firstPageObj + index * 2} 0 R`).join(" ");
   const objects: Uint8Array[] = [
     enc("<< /Type /Catalog /Pages 2 0 R >>"),
     enc(`<< /Type /Pages /Count ${pages.length} /Kids [${kids}] >>`),
