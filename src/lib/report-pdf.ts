@@ -1,4 +1,4 @@
-import { effectiveAccess, hostKindIndex, hostLabel, hostStarted, hostTitle, normaliseOsid, reachedLabel, scoreCaveat, stepsForExport, type ExamReport, type HostReport, type WalkStep } from "./report-model.ts";
+import { exportBlocks, flagRows, hostKindIndex, hostLabel, hostStarted, hostTitle, httpUrl, normaliseOsid, privescPlaceholder, reachedLabel, reportReferences, scoreCaveat, stepsForExport, type ExamReport, type HostReport, type WalkStep } from "./report-model.ts";
 
 export type JpegShot = { jpeg: Uint8Array; w: number; h: number };
 
@@ -118,7 +118,8 @@ function concat(parts: Uint8Array[]): Uint8Array {
 }
 
 type PageImage = { name: string; jpeg: Uint8Array; w: number; h: number; ref: number };
-type Page = { cmds: string[]; images: PageImage[] };
+type PageLink = { url: string; x: number; y: number; w: number; h: number };
+type Page = { cmds: string[]; images: PageImage[]; links: PageLink[] };
 
 export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>): Uint8Array {
   const pages: Page[] = [];
@@ -126,7 +127,7 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
   let figure = 0;
 
   function page(): Page {
-    const next: Page = { cmds: [], images: [] };
+    const next: Page = { cmds: [], images: [], links: [] };
     pages.push(next);
     const n = pages.length;
     next.cmds.push("0.35 0.35 0.35 rg", "BT", "/F1 9 Tf", `1 0 0 1 ${LEFT} 812 Tm`, `${pdfString("OSCP Exam Report")} Tj`, "ET");
@@ -217,23 +218,81 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
     }
   }
 
-  function table(header: string[], rows: string[][]) {
-    const cols = header.length === 4 ? [148, 100, 110, 129] : [150, 110, 227];
-    const rowH = 18;
-    const all = [header, ...rows];
-    for (const row of all) {
+  function wrapTable(header: string[], rows: string[][], cols: number[]) {
+    function paint(cells: string[], headerRow: boolean) {
+      const wrapped = cells.map((cell, index) =>
+        wrap(cell, 8, false, Math.max(8, cols[index] - 8)),
+      );
+      const lines = Math.max(1, ...wrapped.map((item) => item.length));
+      const rowH = lines * 11 + 8;
       need(rowH + 2);
       y -= rowH;
-      cur().cmds.push("0.75 0.75 0.75 RG", "0.4 w", `${LEFT} ${y.toFixed(2)} ${CONTENT_W} ${rowH} re S`);
-      let x = LEFT + 4;
-      row.forEach((cell, index) => {
-        const font: Font = all[0] === row ? "F2" : "F1";
-        const shown = fit(cell, 9, cols[index] - 8);
-        cur().cmds.push("0 0 0 rg", "BT", `/${font} 9 Tf`, `1 0 0 1 ${x} ${(y + 5).toFixed(2)} Tm`, `${pdfString(shown)} Tj`, "ET");
+      if (headerRow) {
+        cur().cmds.push("0.95 0.95 0.95 rg", `${LEFT} ${y.toFixed(2)} ${CONTENT_W} ${rowH.toFixed(2)} re f`);
+      }
+      cur().cmds.push(
+        "0.75 0.75 0.75 RG",
+        "0.4 w",
+        `${LEFT} ${y.toFixed(2)} ${CONTENT_W} ${rowH.toFixed(2)} re S`,
+      );
+      let edge = LEFT;
+      for (const width of cols.slice(0, -1)) {
+        edge += width;
+        cur().cmds.push(`${edge.toFixed(2)} ${y.toFixed(2)} m ${edge.toFixed(2)} ${(y + rowH).toFixed(2)} l S`);
+      }
+      let x = LEFT;
+      wrapped.forEach((cellLines, index) => {
+        cellLines.forEach((row, lineIndex) => {
+          if (!row) return;
+          const baseline = y + rowH - 12 - lineIndex * 11;
+          const font: Font = headerRow ? "F2" : "F1";
+          cur().cmds.push(
+            "0 0 0 rg",
+            "BT",
+            `/${font} 8 Tf`,
+            `1 0 0 1 ${(x + 3).toFixed(2)} ${baseline.toFixed(2)} Tm`,
+            `${pdfString(row)} Tj`,
+            "ET",
+          );
+        });
         x += cols[index];
       });
     }
+    paint(header, true);
+    for (const row of rows) paint(row, false);
     gap(8);
+  }
+
+  function linkLine(title: string, rawUrl: string) {
+    const safe = httpUrl(rawUrl);
+    const label = title.trim();
+    if (label) paragraph(label, "F1", 11, false, 14);
+    const shown = safe ?? rawUrl.trim();
+    if (!shown) return;
+    const lines = wrap(shown, 10, false, CONTENT_W);
+    for (const row of lines) {
+      need(14);
+      y -= 12;
+      const width = Math.min(CONTENT_W, textWidth(row, 10, false));
+      if (safe) cur().links.push({ url: safe, x: LEFT, y: y - 2, w: Math.max(8, width), h: 12 });
+      cur().cmds.push(
+        safe ? "0 0.15 0.35 rg" : "0 0 0 rg",
+        "BT",
+        "/F1 10 Tf",
+        `1 0 0 1 ${LEFT} ${y.toFixed(2)} Tm`,
+        `${pdfString(row)} Tj`,
+        "ET",
+      );
+      if (safe && width > 0) {
+        cur().cmds.push(
+          "0 0.15 0.35 RG",
+          "0.6 w",
+          `${LEFT} ${(y - 1).toFixed(2)} m ${(LEFT + width).toFixed(2)} ${(y - 1).toFixed(2)} l S`,
+        );
+      }
+      y -= 3;
+    }
+    gap(4);
   }
 
   function image(shot: JpegShot, caption: string) {
@@ -316,8 +375,15 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
     else if (!visible.length) prose("", empty);
     visible.forEach((step, index) => {
       heading(`Step ${index + 1}`, 11, 6);
-      if (step.text.trim()) prose(step.text, "");
-      for (const shot of step.shots) shotLine(shot.id, shot.caption);
+      for (const block of exportBlocks(step)) {
+        if (block.kind === "text") prose(block.text, "");
+        else if (block.kind === "code") {
+          const head = [block.label.trim(), block.language.trim()].filter(Boolean).join(" · ");
+          if (head) line(head, "F1", 9, false, "0.25 0.25 0.25");
+          if (block.code.trim()) prose(block.code, "");
+        } else if (block.kind === "shot") shotLine(block.shotId, block.caption);
+        else linkLine(block.title, block.url);
+      }
     });
   }
 
@@ -332,12 +398,7 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
       "Not recorded.",
     );
     phase(`${number}.3 Initial access`, host.foothold, host.footholdSteps, "Not recorded.");
-    phase(
-      `${number}.4 Privilege escalation`,
-      host.privesc,
-      host.privescSteps,
-      effectiveAccess(host) === "full" ? "Not recorded." : "Privilege escalation was not reached.",
-    );
+    phase(`${number}.4 Privilege escalation`, host.privesc, host.privescSteps, privescPlaceholder(host));
     heading(`${number}.5 Exploit code`, 12, 8);
     prose(
       [host.exploitUrl.trim() && `Original: ${host.exploitUrl.trim()}`, host.exploitCode.trim() && `Modified code:\n${host.exploitCode.trim()}`, host.exploitChanges.trim() && `Changes: ${host.exploitChanges.trim()}`].filter(Boolean).join("\n\n"),
@@ -367,20 +428,19 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
   meta("Report date", report.reportDate);
 
   page();
-  heading("1. Introduction", 16, 4);
-  prose(report.intro, "Not recorded.");
-  heading("2. High-level summary", 16, 14);
   const started = report.hosts.filter(hostStarted);
-  if (started.length) {
-    table(
-      ["Host", "IP", "Set", "Reached"],
-      started.map((host) => {
-        const index = hostKindIndex(report.hosts, host);
-        const kind = host.kind === "ad" ? "Active Directory" : "Standalone";
-        return [hostLabel(host, index), host.ip.trim() || "-", kind, reachedLabel(host)];
-      }),
+  const flags = flagRows(report);
+  if (flags.length) {
+    heading("Flags", 16, 4);
+    wrapTable(
+      ["Host", "IP", "Type", "local.txt", "proof.txt"],
+      flags.map((row) => [row.host, row.ip, row.type, row.local, row.proof]),
+      [96, 78, 78, 117, 118],
     );
   }
+  heading("1. Introduction", 16, flags.length ? 10 : 4);
+  prose(report.intro, "Not recorded.");
+  heading("2. High-level summary", 16, 14);
   prose(report.summary, "Not recorded.");
   heading("3. Recommendations", 16, 14);
   prose(report.recommendations, started.some((host) => host.fix.trim()) ? "" : "Not recorded.");
@@ -422,6 +482,14 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
   heading("8. Scoring note", 16, 14);
   prose(report.rawPoints, "Not recorded.");
   paragraph(scoreCaveat(report.examDate), "F1", 11, false, 14);
+  const refs = reportReferences(report);
+  if (refs.length) {
+    heading("9. References", 16, 14);
+    for (const ref of refs) {
+      paragraph(ref.host, "F2", 11, false, 14);
+      linkLine(ref.title, ref.url);
+    }
+  }
 
   const fonts = [
     enc("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"),
@@ -444,7 +512,13 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
   pages.forEach((item, index) => {
     const contentId = 7 + index * 2;
     const xobjects = item.images.map((image) => `/${image.name} ${image.ref} 0 R`).join(" ");
-    const dict = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> /XObject << ${xobjects} >> >> /Contents ${contentId} 0 R >>`;
+    const annots = item.links
+      .map(
+        (link) =>
+          `<< /Type /Annot /Subtype /Link /Rect [${link.x.toFixed(2)} ${link.y.toFixed(2)} ${(link.x + link.w).toFixed(2)} ${(link.y + link.h).toFixed(2)}] /Border [0 0 0] /A << /S /URI /URI ${pdfString(link.url)} >> >>`,
+      )
+      .join(" ");
+    const dict = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PAGE_W} ${PAGE_H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >> /XObject << ${xobjects} >> >> ${annots ? `/Annots [${annots}] ` : ""}/Contents ${contentId} 0 R >>`;
     pageObjs.push(enc(dict));
     const stream = item.cmds.join("\n");
     const streamBytes = enc(stream);

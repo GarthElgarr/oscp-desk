@@ -1,15 +1,21 @@
 import {
-  effectiveAccess,
+  exportBlocks,
+  flagRows,
   hostKindIndex,
   hostLabel,
   hostStarted,
   hostTitle,
+  httpUrl,
   normaliseOsid,
+  privescPlaceholder,
   reachedLabel,
+  reportReferences,
   scoreCaveat,
   stepsForExport,
+  type CodeBlock,
   type ExamReport,
   type HostReport,
+  type LinkBlock,
   type ShotMeta,
   type WalkStep,
 } from "./report-model.ts";
@@ -67,6 +73,38 @@ function figures(
   return { html: parts.join("\n"), next: n };
 }
 
+function codeHtml(code: CodeBlock): string {
+  const label = [code.label.trim(), code.language.trim()].filter(Boolean).join(" · ");
+  const cap = label ? `<p class="codelabel">${esc(label)}</p>` : "";
+  return `<div class="codeblock">${cap}<pre><code>${esc(code.code)}</code></pre></div>`;
+}
+
+function linkHtml(link: LinkBlock): string {
+  const safe = httpUrl(link.url);
+  const title = link.title.trim();
+  if (safe) {
+    return `<p class="ref"><a href="${esc(safe)}" rel="noopener noreferrer">${esc(title || safe)}</a></p>`;
+  }
+  const shown = [title, link.url.trim()].filter(Boolean).join(" — ");
+  return shown ? `<p class="ref">${esc(shown)}</p>` : "";
+}
+
+function stepBody(step: WalkStep, shots: Map<string, ShotFile>, figure: number): { html: string; next: number } {
+  let n = figure;
+  const parts: string[] = [];
+  for (const item of exportBlocks(step)) {
+    if (item.kind === "text") parts.push(block(item.text, ""));
+    else if (item.kind === "code") parts.push(codeHtml(item));
+    else if (item.kind === "link") parts.push(linkHtml(item));
+    else {
+      const figs = figures([{ id: item.shotId, caption: item.caption }], shots, n);
+      n = figs.next;
+      parts.push(figs.html);
+    }
+  }
+  return { html: parts.join("\n"), next: n };
+}
+
 function phaseBlock(
   heading: string,
   intro: string,
@@ -79,10 +117,9 @@ function phaseBlock(
   const introHtml = intro.trim() ? block(intro, "") : visible.length ? "" : block("", empty);
   let n = figure;
   const parts = visible.map((step, index) => {
-    const body = step.text.trim() ? block(step.text, "") : "";
-    const figs = figures(step.shots, shots, n);
-    n = figs.next;
-    return `<div class="step"><h5>Step ${index + 1}</h5>${body}${figs.html}</div>`;
+    const body = stepBody(step, shots, n);
+    n = body.next;
+    return `<div class="step"><h5>Step ${index + 1}</h5>${body.html}</div>`;
   });
   return { html: `<h4>${heading}</h4>\n${introHtml}${parts.join("\n")}`, next: n };
 }
@@ -111,13 +148,11 @@ function hostSection(
     shots,
     enumeration.next,
   );
-  const privescEmpty =
-    effectiveAccess(host) === "full" ? "Not recorded." : "Privilege escalation was not reached.";
   const privesc = phaseBlock(
     `${number}.4 Privilege escalation`,
     host.privesc,
     host.privescSteps,
-    privescEmpty,
+    privescPlaceholder(host),
     shots,
     foothold.next,
   );
@@ -162,11 +197,8 @@ export function reportHtml(report: ExamReport, shots: Map<string, ShotFile>): st
     adHtml.push(part.html);
   });
   const fixes = report.hosts.filter(hostStarted).filter((host) => host.fix.trim());
-  const rows = report.hosts.filter(hostStarted).map((host) => {
-    const index = hostKindIndex(report.hosts, host);
-    const kind = host.kind === "ad" ? "Active Directory" : "Standalone";
-    return `<tr><td>${esc(hostLabel(host, index))}</td><td>${esc(host.ip.trim() || "—")}</td><td>${kind}</td><td>${esc(reachedLabel(host))}</td></tr>`;
-  });
+  const flags = flagRows(report);
+  const refs = reportReferences(report);
   const title = `OSCP Exam Report — ${normaliseOsid(report.osid)}`;
   const pocBlocks = report.hosts.filter(hostStarted).flatMap((host) => {
     if (!host.exploitCode.trim() && !host.exploitUrl.trim()) return [];
@@ -202,6 +234,14 @@ export function reportHtml(report: ExamReport, shots: Map<string, ShotFile>): st
     table.findings { width: 100%; border-collapse: collapse; margin: 0.6rem 0 1rem; font-family: Calibri, "Segoe UI", sans-serif; font-size: 10.5pt; }
     table.findings th, table.findings td { border: 1px solid #bbb; padding: 0.35rem 0.45rem; text-align: left; vertical-align: top; }
     table.findings th { background: #f3f3f3; }
+    table.flags { table-layout: fixed; }
+    table.flags th, table.flags td { word-break: break-word; overflow-wrap: anywhere; }
+    .codeblock { margin: 0.3rem 0 0.8rem; }
+    .codelabel { font-family: Calibri, "Segoe UI", sans-serif; font-size: 10pt; margin: 0 0 0.2rem; }
+    pre { white-space: pre-wrap; overflow-wrap: anywhere; font-family: Consolas, "Courier New", monospace; font-size: 10pt; line-height: 1.4; background: #f3f3f3; border: 1px solid #ddd; padding: 0.6rem 0.7rem; margin: 0; }
+    pre code { font-family: inherit; }
+    a { color: #14355c; }
+    .ref { font-family: Calibri, "Segoe UI", sans-serif; }
     .prose { white-space: pre-wrap; font-family: Consolas, "Courier New", monospace; font-size: 10pt; line-height: 1.4; background: #f6f6f6; padding: 0.6rem 0.7rem; margin: 0.3rem 0 0.8rem; }
     .reached { font-family: Calibri, "Segoe UI", sans-serif; }
     figure { margin: 0.45rem 0 0.9rem; break-inside: avoid; page-break-inside: avoid; }
@@ -224,10 +264,10 @@ export function reportHtml(report: ExamReport, shots: Map<string, ShotFile>): st
       <tr><th>Report date</th><td>${esc(report.reportDate.trim() || "Not recorded")}</td></tr>
     </table>
   </section>
+  ${flags.length ? `<h2>Flags</h2><table class="findings flags"><thead><tr><th>Host</th><th>IP</th><th>Type</th><th>local.txt</th><th>proof.txt</th></tr></thead><tbody>${flags.map((row) => `<tr><td>${esc(row.host)}</td><td>${esc(row.ip)}</td><td>${esc(row.type)}</td><td>${esc(row.local)}</td><td>${esc(row.proof)}</td></tr>`).join("")}</tbody></table>` : ""}
   <h2>1. Introduction</h2>
   ${block(report.intro, "Not recorded.")}
   <h2>2. High-level summary</h2>
-  ${rows.length ? `<table class="findings"><thead><tr><th>Host</th><th>IP</th><th>Set</th><th>Reached</th></tr></thead><tbody>${rows.join("")}</tbody></table>` : ""}
   ${block(report.summary, "Not recorded.")}
   <h2>3. Recommendations</h2>
   ${block(report.recommendations, fixes.length ? "" : "Not recorded.")}
@@ -245,6 +285,7 @@ export function reportHtml(report: ExamReport, shots: Map<string, ShotFile>): st
   <h2>8. Scoring note</h2>
   ${block(report.rawPoints, "Not recorded.")}
   <p>${esc(scoreCaveat(report.examDate))}</p>
+  ${refs.length ? `<h2>9. References</h2><ul>${refs.map((ref) => `<li><a href="${esc(ref.url)}" rel="noopener noreferrer">${esc(ref.title)}</a> — ${esc(ref.host)}</li>`).join("")}</ul>` : ""}
 </main>
 </body>
 </html>`;

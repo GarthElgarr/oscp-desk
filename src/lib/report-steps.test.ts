@@ -4,18 +4,25 @@ import {
   addShotMeta,
   addStep,
   blankReport,
+  flagRows,
   hostShotList,
   hostStarted,
   hostTemplate,
+  httpUrl,
   migrateReport,
+  moveBlock,
   moveStep,
   parseReport,
+  phaseHasContent,
+  privescPlaceholder,
   removeShotMeta,
   removeStep,
   reportGaps,
+  reportReferences,
   stepsForExport,
   updateShotCaption,
   withPhaseSteps,
+  withStepBlocks,
 } from "./report-model.ts";
 
 test("an older saved host keeps its text and its proof screenshots", () => {
@@ -80,7 +87,12 @@ test("steps round-trip, and a broken step row is dropped without dropping the ho
     { id: "s1", text: "one", shots: [{ id: "a", caption: "A" }] },
   ];
   const saved = parseReport(JSON.stringify(report));
-  assert.deepEqual(saved?.hosts[0].enumerationSteps, report.hosts[0].enumerationSteps);
+  assert.equal(saved?.hosts[0].enumerationSteps[0].text, "one");
+  assert.deepEqual(saved?.hosts[0].enumerationSteps[0].shots, [{ id: "a", caption: "A" }]);
+  assert.deepEqual(
+    saved?.hosts[0].enumerationSteps[0].blocks?.map((block) => block.kind),
+    ["text", "shot"],
+  );
   assert.deepEqual(saved?.hosts[0].shots, []);
 
   const messy = migrateReport({
@@ -106,11 +118,22 @@ test("steps round-trip, and a broken step row is dropped without dropping the ho
   assert.ok(messy);
   assert.equal(messy.hosts[0].enumeration, "kept");
   assert.deepEqual(messy.hosts[0].shots, [{ id: "keep", caption: "kept shot" }]);
-  assert.deepEqual(messy.hosts[0].enumerationSteps, [
-    { id: "s1", text: "first", shots: [{ id: "a", caption: "cap" }] },
-    { id: "s1-2", text: "second", shots: [{ id: "b", caption: "bee" }] },
-    { id: "s3", text: "", shots: [] },
-  ]);
+  assert.deepEqual(
+    messy.hosts[0].enumerationSteps.map((step) => ({
+      id: step.id,
+      text: step.text,
+      shots: step.shots,
+    })),
+    [
+      { id: "s1", text: "first", shots: [{ id: "a", caption: "cap" }] },
+      { id: "s1-2", text: "second", shots: [{ id: "b", caption: "bee" }] },
+      { id: "s3", text: "", shots: [] },
+    ],
+  );
+  assert.deepEqual(
+    messy.hosts[0].enumerationSteps[0].blocks?.map((block) => block.kind),
+    ["text", "shot"],
+  );
   assert.deepEqual(messy.hosts[0].footholdSteps, []);
   assert.deepEqual(messy.hosts[0].privescSteps, []);
 });
@@ -230,4 +253,76 @@ test("step text and step screenshots count toward the host checks", () => {
     false,
   );
   assert.ok(commandGaps.some((text) => text.includes("screenshot file is missing (frame)")));
+});
+
+test("blocks move, code and links round-trip, and only http links are kept", () => {
+  const blocks = [
+    { id: "t", kind: "text" as const, text: "first" },
+    { id: "c", kind: "code" as const, label: "p.py", language: "python", code: "print(1)" },
+    { id: "s", kind: "shot" as const, shotId: "shot-a", caption: "id" },
+  ];
+  assert.equal(moveBlock(blocks, "t", -1), blocks);
+  assert.deepEqual(
+    moveBlock(blocks, "s", -1).map((block) => block.id),
+    ["t", "s", "c"],
+  );
+  assert.equal(httpUrl("javascript:alert(1)"), null);
+  assert.equal(httpUrl("https://user:pass@example.com/a"), null);
+  assert.equal(httpUrl("https://gtfobins.github.io/gtfobins/sudo/"), "https://gtfobins.github.io/gtfobins/sudo/");
+
+  const report = blankReport();
+  const host = report.hosts[0];
+  host.ip = "10.10.10.9";
+  host.hostname = "WEB";
+  host.privescSteps = [
+    withStepBlocks({ id: "p", text: "", shots: [] }, [
+      { id: "t", kind: "text", text: "sudo -l" },
+      { id: "c", kind: "code", label: "vim", language: "bash", code: "!/bin/sh <script>" },
+      { id: "bad", kind: "link", title: "<img>", url: "javascript:alert(1)" },
+      { id: "l", kind: "link", title: "GTFOBins", url: "https://gtfobins.github.io/gtfobins/sudo/" },
+    ]),
+  ];
+  const saved = parseReport(JSON.stringify(report));
+  const step = saved?.hosts[0].privescSteps[0];
+  assert.equal(step?.blocks?.[1].kind, "code");
+  if (step?.blocks?.[1].kind === "code") assert.equal(step.blocks[1].code, "!/bin/sh <script>");
+  assert.equal(step?.text, "sudo -l");
+  assert.equal(phaseHasContent(host.privesc, host.privescSteps), true);
+  assert.equal(privescPlaceholder(host), "");
+  host.access = "local";
+  host.accessSet = true;
+  assert.equal(privescPlaceholder(host), "");
+  host.privescSteps = [];
+  assert.equal(privescPlaceholder(host), "Privilege escalation was not reached.");
+  const refs = reportReferences(saved ?? report);
+  assert.deepEqual(refs, [
+    { host: "WEB", title: "GTFOBins", url: "https://gtfobins.github.io/gtfobins/sudo/" },
+  ]);
+});
+
+test("the flags table follows host order and leaves empty proofs visible", () => {
+  const report = blankReport();
+  report.hosts[0].hostname = "ONE";
+  report.hosts[0].ip = "10.1.1.1";
+  report.hosts[0].localFlag = "local-one";
+  report.hosts[0].proofFlag = "proof-one";
+  report.hosts[3].hostname = "TWO";
+  report.hosts[3].ip = "10.2.2.2";
+  report.hosts[3].localFlag = "local-two";
+  assert.deepEqual(flagRows(report), [
+    {
+      host: "ONE",
+      ip: "10.1.1.1",
+      type: "Standalone",
+      local: "local-one",
+      proof: "proof-one",
+    },
+    {
+      host: "TWO",
+      ip: "10.2.2.2",
+      type: "Active Directory",
+      local: "local-two",
+      proof: "Not obtained",
+    },
+  ]);
 });

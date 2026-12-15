@@ -10,8 +10,13 @@ import {
   hostStarted,
   hostTemplate,
   loadReport,
+  httpUrl,
+  moveBlock,
   moveStep,
   phaseSteps,
+  stepBlocks,
+  stepShotMetas,
+  withStepBlocks,
   REPORT_STORE_KEY,
   moveHost,
   reachedLabel,
@@ -29,6 +34,7 @@ import {
   type PhaseKey,
   type ShotMeta,
   type ShotTarget,
+  type StepBlock,
   type WalkStep,
 } from "@/lib/report-model";
 import { reportHtml } from "@/lib/report-html";
@@ -193,12 +199,14 @@ function ShotCards({
   shotsReady,
   onCaption,
   onRemove,
+  bare = false,
 }: {
   list: ShotMeta[];
   files: Map<string, StoredShot>;
   shotsReady: boolean;
   onCaption: (shotId: string, caption: string) => void;
   onRemove: (shotId: string) => void;
+  bare?: boolean;
 }) {
   return (
     <>
@@ -219,13 +227,15 @@ function ShotCards({
               placeholder="local.txt as www-data, with id and the IP"
               onChange={(event) => onCaption(shot.id, event.target.value)}
             />
-            <button
-              type="button"
-              onClick={() => onRemove(shot.id)}
-              className="mt-2 inline-flex min-h-11 items-center text-sm text-muted"
-            >
-              Remove screenshot
-            </button>
+            {bare ? null : (
+              <button
+                type="button"
+                onClick={() => onRemove(shot.id)}
+                className="mt-2 inline-flex min-h-11 items-center text-sm text-muted"
+              >
+                Remove screenshot
+              </button>
+            )}
           </div>
         );
       })}
@@ -243,7 +253,7 @@ function PhaseWalk({
   shotsReady,
   onIntro,
   onAdd,
-  onText,
+  onCommit,
   onMove,
   onRemove,
   onFile,
@@ -260,7 +270,7 @@ function PhaseWalk({
   shotsReady: boolean;
   onIntro: (value: string) => void;
   onAdd: () => void;
-  onText: (stepId: string, text: string) => void;
+  onCommit: (stepId: string, blocks: StepBlock[]) => void;
   onMove: (stepId: string, dir: -1 | 1) => void;
   onRemove: (stepId: string) => void;
   onFile: (stepId: string, file: File) => void;
@@ -277,59 +287,235 @@ function PhaseWalk({
           onChange={(event) => onIntro(event.target.value)}
         />
       </Field>
-      {steps.map((step, index) => (
-        <div key={step.id} className="flex flex-col gap-2 rounded-lg border border-border p-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-mono text-xs tracking-wide text-muted">STEP {index + 1}</span>
+      {steps.map((step, index) => {
+        const blocks = step.blocks ?? stepBlocks(step);
+        const commit = (next: StepBlock[]) => onCommit(step.id, next);
+        return (
+          <div key={step.id} className="flex flex-col gap-2 rounded-lg border border-border p-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-xs tracking-wide text-muted">STEP {index + 1}</span>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => onMove(step.id, -1)}
+                  disabled={moveStep(steps, step.id, -1) === steps}
+                  className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40"
+                >
+                  Up
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onMove(step.id, 1)}
+                  disabled={moveStep(steps, step.id, 1) === steps}
+                  className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40"
+                >
+                  Down
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onRemove(step.id)}
+                  className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted"
+                >
+                  Remove step
+                </button>
+              </div>
+            </div>
+            {blocks.map((block) => (
+              <div key={block.id} className="flex flex-col gap-2 rounded-lg border border-border p-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-xs tracking-wide text-muted">
+                    {block.kind === "text"
+                      ? "TEXT"
+                      : block.kind === "code"
+                        ? "CODE"
+                        : block.kind === "shot"
+                          ? "SCREENSHOT"
+                          : "REFERENCE"}
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => commit(moveBlock(blocks, block.id, -1))}
+                      disabled={moveBlock(blocks, block.id, -1) === blocks}
+                      className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40"
+                    >
+                      Up
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => commit(moveBlock(blocks, block.id, 1))}
+                      disabled={moveBlock(blocks, block.id, 1) === blocks}
+                      className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40"
+                    >
+                      Down
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (block.kind === "shot") onRemoveShot(block.shotId);
+                        else commit(blocks.filter((item) => item.id !== block.id));
+                      }}
+                      className="inline-flex min-h-11 items-center text-sm text-muted"
+                    >
+                      {block.kind === "shot" ? "Remove screenshot" : "Remove"}
+                    </button>
+                  </div>
+                </div>
+                {block.kind === "text" ? (
+                  <textarea
+                    className={stepArea}
+                    value={block.text}
+                    placeholder="What you ran, what came back, and which user you were."
+                    onChange={(event) =>
+                      commit(
+                        blocks.map((item) =>
+                          item.id === block.id && item.kind === "text"
+                            ? { ...item, text: event.target.value }
+                            : item,
+                        ),
+                      )
+                    }
+                  />
+                ) : null}
+                {block.kind === "code" ? (
+                  <>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <input
+                        className={input}
+                        value={block.label}
+                        placeholder="exploit.py"
+                        onChange={(event) =>
+                          commit(
+                            blocks.map((item) =>
+                              item.id === block.id && item.kind === "code"
+                                ? { ...item, label: event.target.value }
+                                : item,
+                            ),
+                          )
+                        }
+                      />
+                      <input
+                        className={input}
+                        value={block.language}
+                        placeholder="bash"
+                        onChange={(event) =>
+                          commit(
+                            blocks.map((item) =>
+                              item.id === block.id && item.kind === "code"
+                                ? { ...item, language: event.target.value }
+                                : item,
+                            ),
+                          )
+                        }
+                      />
+                    </div>
+                    <textarea
+                      className={stepArea}
+                      value={block.code}
+                      placeholder="The command or the code you ran."
+                      onChange={(event) =>
+                        commit(
+                          blocks.map((item) =>
+                            item.id === block.id && item.kind === "code"
+                              ? { ...item, code: event.target.value }
+                              : item,
+                          ),
+                        )
+                      }
+                    />
+                  </>
+                ) : null}
+                {block.kind === "shot" ? (
+                  <ShotCards
+                    bare
+                    list={[{ id: block.shotId, caption: block.caption }]}
+                    files={files}
+                    shotsReady={shotsReady}
+                    onCaption={onCaption}
+                    onRemove={onRemoveShot}
+                  />
+                ) : null}
+                {block.kind === "link" ? (
+                  <>
+                    <input
+                      className={input}
+                      value={block.title}
+                      placeholder="GTFOBins, sudo"
+                      onChange={(event) =>
+                        commit(
+                          blocks.map((item) =>
+                            item.id === block.id && item.kind === "link"
+                              ? { ...item, title: event.target.value }
+                              : item,
+                          ),
+                        )
+                      }
+                    />
+                    <input
+                      className={input}
+                      value={block.url}
+                      placeholder="https://"
+                      onChange={(event) =>
+                        commit(
+                          blocks.map((item) =>
+                            item.id === block.id && item.kind === "link"
+                              ? { ...item, url: event.target.value }
+                              : item,
+                          ),
+                        )
+                      }
+                    />
+                    {block.url.trim() && !httpUrl(block.url) ? (
+                      <span className="text-xs text-muted">Use an http or https link.</span>
+                    ) : null}
+                  </>
+                ) : null}
+              </div>
+            ))}
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => onMove(step.id, -1)}
-                disabled={moveStep(steps, step.id, -1) === steps}
-                className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40"
+                onClick={() =>
+                  commit([...blocks, { id: crypto.randomUUID(), kind: "text", text: "" }])
+                }
+                className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-fg"
               >
-                Up
+                Add text
               </button>
               <button
                 type="button"
-                onClick={() => onMove(step.id, 1)}
-                disabled={moveStep(steps, step.id, 1) === steps}
-                className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40"
+                onClick={() =>
+                  commit([
+                    ...blocks,
+                    { id: crypto.randomUUID(), kind: "code", label: "", language: "", code: "" },
+                  ])
+                }
+                className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-fg"
               >
-                Down
+                Add code block
               </button>
               <button
                 type="button"
-                onClick={() => onRemove(step.id)}
-                className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted"
+                onClick={() =>
+                  commit([
+                    ...blocks,
+                    { id: crypto.randomUUID(), kind: "link", title: "", url: "" },
+                  ])
+                }
+                className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-fg"
               >
-                Remove step
+                Add reference
               </button>
             </div>
-          </div>
-          <Field label="DESCRIPTION">
-            <textarea
-              className={stepArea}
-              value={step.text}
-              placeholder="What you ran, what came back, and which user you were."
-              onChange={(event) => onText(step.id, event.target.value)}
+            <EvidenceActions
+              capturing={capturing}
+              onFile={(file) => onFile(step.id, file)}
+              onCapture={() => onCapture(step.id, false)}
+              onCaptureSave={() => onCapture(step.id, true)}
             />
-          </Field>
-          <ShotCards
-            list={step.shots}
-            files={files}
-            shotsReady={shotsReady}
-            onCaption={onCaption}
-            onRemove={onRemoveShot}
-          />
-          <EvidenceActions
-            capturing={capturing}
-            onFile={(file) => onFile(step.id, file)}
-            onCapture={() => onCapture(step.id, false)}
-            onCaptureSave={() => onCapture(step.id, true)}
-          />
-        </div>
-      ))}
+          </div>
+        );
+      })}
       <button
         type="button"
         onClick={onAdd}
@@ -466,7 +652,7 @@ export function ReportWriter() {
     const step = phaseSteps(host, phase).find((item) => item.id === stepId);
     editSteps(host.id, phase, (steps) => removeStep(steps, stepId));
     if (!step) return;
-    for (const shot of step.shots) {
+    for (const shot of stepShotMetas(step)) {
       setShots((current) => {
         const next = new Map(current);
         next.delete(shot.id);
@@ -1151,8 +1337,9 @@ export function ReportWriter() {
                         </div>
                         <div className="flex flex-col gap-2">
                           <p className="text-xs text-muted">
-                            Add a step for each action. The description comes first, then the
-                            screenshot under it.
+                            Add a step for each action, including privilege escalation. Inside a
+                            step, put text, code, and screenshots in the order they should be
+                            read. Add a reference for a public note such as ExploitDB or GTFOBins.
                           </p>
                           <p className="text-xs text-muted">
                             One frame per flag: the command, id or whoami, the IP, and the flag. Do
@@ -1193,9 +1380,11 @@ export function ReportWriter() {
                               addStep(steps, crypto.randomUUID()),
                             )
                           }
-                          onText={(stepId, text) =>
+                          onCommit={(stepId, blocks) =>
                             editSteps(host.id, "enumeration", (steps) =>
-                              steps.map((step) => (step.id === stepId ? { ...step, text } : step)),
+                              steps.map((step) =>
+                                step.id === stepId ? withStepBlocks(step, blocks) : step,
+                              ),
                             )
                           }
                           onMove={(stepId, dir) =>
@@ -1235,9 +1424,11 @@ export function ReportWriter() {
                               addStep(steps, crypto.randomUUID()),
                             )
                           }
-                          onText={(stepId, text) =>
+                          onCommit={(stepId, blocks) =>
                             editSteps(host.id, "foothold", (steps) =>
-                              steps.map((step) => (step.id === stepId ? { ...step, text } : step)),
+                              steps.map((step) =>
+                                step.id === stepId ? withStepBlocks(step, blocks) : step,
+                              ),
                             )
                           }
                           onMove={(stepId, dir) =>
@@ -1259,7 +1450,7 @@ export function ReportWriter() {
                         />
                         <PhaseWalk
                           label="PRIVILEGE ESCALATION"
-                          hint="Optional summary. The check that was alive and the privileged user. If you stopped at local.txt, say that. Put each command in a step."
+                          hint="Optional summary. Same steps as the phases above, whether or not proof.txt is filled. The check that was alive, the command, and the privileged user."
                           intro={host.privesc}
                           steps={host.privescSteps}
                           capturing={capturing}
@@ -1271,9 +1462,11 @@ export function ReportWriter() {
                               addStep(steps, crypto.randomUUID()),
                             )
                           }
-                          onText={(stepId, text) =>
+                          onCommit={(stepId, blocks) =>
                             editSteps(host.id, "privesc", (steps) =>
-                              steps.map((step) => (step.id === stepId ? { ...step, text } : step)),
+                              steps.map((step) =>
+                                step.id === stepId ? withStepBlocks(step, blocks) : step,
+                              ),
                             )
                           }
                           onMove={(stepId, dir) =>

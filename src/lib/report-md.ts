@@ -1,18 +1,26 @@
 import {
-  effectiveAccess,
+  exportBlocks,
+  flagRows,
   hostKindIndex,
   hostLabel,
   hostShotList,
   hostStarted,
   hostTitle,
+  httpUrl,
   normaliseOsid,
+  privescPlaceholder,
   reachedLabel,
+  reportReferences,
   scoreCaveat,
   stepsForExport,
   type ExamReport,
   type HostReport,
   type WalkStep,
 } from "./report-model.ts";
+
+function mdCell(value: string): string {
+  return value.replace(/\|/g, "\\|").replace(/\n/g, " ");
+}
 
 function body(text: string, empty = "Not recorded."): string {
   const value = text.trim();
@@ -26,6 +34,21 @@ function figureLines(shots: HostReport["shots"]): string[] {
   );
 }
 
+function mdFence(code: string, language: string): string {
+  const lang = language.trim().replace(/[^A-Za-z0-9_+-]/g, "");
+  let ticks = "```";
+  while (code.includes(ticks)) ticks += "`";
+  return `${ticks}${lang}\n${code.replace(/\s+$/, "")}\n${ticks}`;
+}
+
+function mdLink(title: string, url: string): string {
+  const safe = httpUrl(url);
+  const label = title.trim().replace(/[[\]]/g, "");
+  if (!safe) return [title.trim(), url.trim()].filter(Boolean).join(" — ");
+  if (/[()]/.test(safe)) return `${label || safe} — ${safe}`;
+  return `[${label || safe}](${safe})`;
+}
+
 function phasePart(heading: string, intro: string, steps: WalkStep[], empty: string): string[] {
   const visible = stepsForExport(steps);
   const lines = [`#### ${heading}`, ""];
@@ -33,9 +56,19 @@ function phasePart(heading: string, intro: string, steps: WalkStep[], empty: str
   else if (!visible.length) lines.push(empty, "");
   visible.forEach((step, index) => {
     lines.push(`##### Step ${index + 1}`, "");
-    if (step.text.trim()) lines.push(step.text.trim(), "");
-    const figures = figureLines(step.shots);
-    if (figures.length) lines.push(figures.join("\n"), "");
+    for (const block of exportBlocks(step)) {
+      if (block.kind === "text") lines.push(block.text.trim(), "");
+      else if (block.kind === "code") {
+        const label = [block.label.trim(), block.language.trim()].filter(Boolean).join(" · ");
+        if (label) lines.push(label, "");
+        if (block.code.trim()) lines.push(mdFence(block.code, block.language), "");
+      } else if (block.kind === "shot") {
+        lines.push(figureLines([{ id: block.shotId, caption: block.caption }]).join("\n"), "");
+      } else {
+        const link = mdLink(block.title, block.url);
+        if (link) lines.push(link, "");
+      }
+    }
   });
   return lines;
 }
@@ -56,8 +89,6 @@ function hostPart(report: ExamReport, host: HostReport, number: string): string 
   ]
     .filter(Boolean)
     .join("\n\n");
-  const privescEmpty =
-    effectiveAccess(host) === "full" ? "Not recorded." : "Privilege escalation was not reached.";
   const proofLines = figureLines(host.shots);
   const proofBlock = proofLines.length
     ? ["##### Proof and other evidence", "", proofLines.join("\n")]
@@ -80,7 +111,12 @@ function hostPart(report: ExamReport, host: HostReport, number: string): string 
     body(vuln),
     "",
     ...phasePart(`${number}.3 Initial access`, host.foothold, host.footholdSteps, "Not recorded."),
-    ...phasePart(`${number}.4 Privilege escalation`, host.privesc, host.privescSteps, privescEmpty),
+    ...phasePart(
+      `${number}.4 Privilege escalation`,
+      host.privesc,
+      host.privescSteps,
+      privescPlaceholder(host),
+    ),
     `#### ${number}.5 Exploit code`,
     "",
     body(exploit),
@@ -101,11 +137,18 @@ function hostPart(report: ExamReport, host: HostReport, number: string): string 
 
 export function reportMarkdown(report: ExamReport): string {
   const started = report.hosts.filter(hostStarted);
-  const rows = started.map((host) => {
-    const index = hostKindIndex(report.hosts, host);
-    const kind = host.kind === "ad" ? "Active Directory" : "Standalone";
-    return `| ${hostLabel(host, index)} | ${host.ip.trim() || "-"} | ${kind} | ${reachedLabel(host)} |`;
-  });
+  const flags = flagRows(report);
+  const flagTable = flags.length
+    ? [
+        "| Host | IP | Type | local.txt | proof.txt |",
+        "| --- | --- | --- | --- | --- |",
+        ...flags.map(
+          (row) =>
+            `| ${mdCell(row.host)} | ${mdCell(row.ip)} | ${mdCell(row.type)} | ${mdCell(row.local)} | ${mdCell(row.proof)} |`,
+        ),
+      ].join("\n")
+    : "";
+  const refs = reportReferences(report);
   const stand = started.filter((host) => host.kind === "standalone");
   const ad = started.filter((host) => host.kind === "ad");
   const fixes = started
@@ -131,15 +174,15 @@ export function reportMarkdown(report: ExamReport): string {
     `**Exam date:** ${body(report.examDate)}`,
     `**Report date:** ${body(report.reportDate)}`,
     "",
+    flagTable ? "## Flags" : "",
+    "",
+    flagTable,
+    "",
     "## 1. Introduction",
     "",
     body(report.intro),
     "",
     "## 2. High-level summary",
-    "",
-    rows.length
-      ? ["| Host | IP | Set | Reached |", "| --- | --- | --- | --- |", ...rows].join("\n")
-      : "",
     "",
     body(report.summary),
     "",
@@ -186,6 +229,10 @@ export function reportMarkdown(report: ExamReport): string {
     body(report.rawPoints),
     "",
     scoreCaveat(report.examDate),
+    "",
+    refs.length ? "## 9. References" : "",
+    "",
+    refs.map((ref) => `- ${mdLink(ref.title, ref.url)} — ${ref.host}`).join("\n"),
     "",
   ].join("\n");
 }

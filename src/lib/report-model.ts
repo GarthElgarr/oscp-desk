@@ -4,11 +4,18 @@ export type Access = "none" | "local" | "full";
 
 export type ShotMeta = { id: string; caption: string };
 
-/** One action in a phase: what you did, then the screenshots that prove it. */
+export type TextBlock = { id: string; kind: "text"; text: string };
+export type CodeBlock = { id: string; kind: "code"; label: string; language: string; code: string };
+export type ShotBlock = { id: string; kind: "shot"; shotId: string; caption: string };
+export type LinkBlock = { id: string; kind: "link"; title: string; url: string };
+export type StepBlock = TextBlock | CodeBlock | ShotBlock | LinkBlock;
+
+/** One action in a phase. Blocks are the reading order: text, code, screenshot, link. */
 export type WalkStep = {
   id: string;
   text: string;
   shots: ShotMeta[];
+  blocks?: StepBlock[];
 };
 
 export type PhaseKey = "enumeration" | "foothold" | "privesc";
@@ -133,6 +140,136 @@ function asShots(value: unknown): ShotMeta[] {
   );
 }
 
+function textOf(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function uniqueId(id: string, seen: Set<string>): string {
+  let next = id;
+  if (seen.has(next)) {
+    let n = 2;
+    while (seen.has(`${id}-${n}`)) n += 1;
+    next = `${id}-${n}`;
+  }
+  seen.add(next);
+  return next;
+}
+
+function asBlock(value: unknown, seen: Set<string>): StepBlock | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Partial<StepBlock> & { kind?: string };
+  if (typeof row.id !== "string" || row.id.length === 0 || typeof row.kind !== "string") return null;
+  const id = uniqueId(row.id, seen);
+  if (row.kind === "text") return { id, kind: "text", text: textOf((row as Partial<TextBlock>).text) };
+  if (row.kind === "code") {
+    const code = row as Partial<CodeBlock>;
+    return {
+      id,
+      kind: "code",
+      label: textOf(code.label),
+      language: textOf(code.language),
+      code: textOf(code.code),
+    };
+  }
+  if (row.kind === "shot") {
+    const shot = row as Partial<ShotBlock>;
+    if (typeof shot.shotId !== "string" || shot.shotId.length === 0) return null;
+    return { id, kind: "shot", shotId: shot.shotId, caption: textOf(shot.caption) };
+  }
+  if (row.kind === "link") {
+    const link = row as Partial<LinkBlock>;
+    return { id, kind: "link", title: textOf(link.title), url: textOf(link.url) };
+  }
+  return null;
+}
+
+function parseBlocks(value: unknown): StepBlock[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const blocks: StepBlock[] = [];
+  for (const item of value) {
+    const block = asBlock(item, seen);
+    if (block) blocks.push(block);
+  }
+  return blocks;
+}
+
+/** Older steps stored a description and a shot list. Those become blocks, description first. */
+export function legacyBlocks(stepId: string, text: string, shots: ShotMeta[]): StepBlock[] {
+  return [
+    { id: `${stepId}-text`, kind: "text", text },
+    ...shots.map(
+      (shot): ShotBlock => ({
+        id: `${stepId}-shot-${shot.id}`,
+        kind: "shot",
+        shotId: shot.id,
+        caption: shot.caption,
+      }),
+    ),
+  ];
+}
+
+export function stepBlocks(step: WalkStep): StepBlock[] {
+  return Array.isArray(step.blocks) ? step.blocks : legacyBlocks(step.id, step.text, step.shots);
+}
+
+function mirrorBlocks(blocks: StepBlock[]): { text: string; shots: ShotMeta[] } {
+  return {
+    text: blocks
+      .filter((block): block is TextBlock => block.kind === "text")
+      .map((block) => block.text)
+      .join("\n\n"),
+    shots: blocks
+      .filter((block): block is ShotBlock => block.kind === "shot")
+      .map((block) => ({ id: block.shotId, caption: block.caption })),
+  };
+}
+
+export function withStepBlocks(step: WalkStep, blocks: StepBlock[]): WalkStep {
+  return { ...step, blocks, ...mirrorBlocks(blocks) };
+}
+
+function blockExports(block: StepBlock): boolean {
+  if (block.kind === "text") return Boolean(block.text.trim());
+  if (block.kind === "code") return Boolean(block.code.trim() || block.label.trim());
+  if (block.kind === "shot") return Boolean(block.shotId);
+  return Boolean(block.title.trim() || block.url.trim());
+}
+
+/** Blocks a reader should see, in the order they were written. */
+export function exportBlocks(step: WalkStep): StepBlock[] {
+  return stepBlocks(step).filter(blockExports);
+}
+
+export function stepShotMetas(step: WalkStep): ShotMeta[] {
+  if (Array.isArray(step.blocks)) return mirrorBlocks(step.blocks).shots;
+  return step.shots;
+}
+
+/** An http or https URL, or null. Anything else is not turned into a link. */
+export function httpUrl(value: string): string | null {
+  const text = value.trim();
+  if (!text || text.length > 2000 || /\s/.test(text)) return null;
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (url.username || url.password) return null;
+  return url.href;
+}
+
+export function moveBlock(blocks: StepBlock[], id: string, dir: -1 | 1): StepBlock[] {
+  const index = blocks.findIndex((block) => block.id === id);
+  const next = index + dir;
+  if (index < 0 || next < 0 || next >= blocks.length) return blocks;
+  const copy = [...blocks];
+  [copy[index], copy[next]] = [copy[next], copy[index]];
+  return copy;
+}
+
 function asSteps(value: unknown): WalkStep[] {
   if (!Array.isArray(value)) return [];
   const seen = new Set<string>();
@@ -141,18 +278,13 @@ function asSteps(value: unknown): WalkStep[] {
     if (!item || typeof item !== "object") continue;
     const row = item as Partial<WalkStep>;
     if (typeof row.id !== "string" || row.id.length === 0) continue;
-    let id = row.id;
-    if (seen.has(id)) {
-      let n = 2;
-      while (seen.has(`${row.id}-${n}`)) n += 1;
-      id = `${row.id}-${n}`;
-    }
-    seen.add(id);
-    steps.push({
-      id,
-      text: typeof row.text === "string" ? row.text : "",
-      shots: asShots(row.shots),
-    });
+    const id = uniqueId(row.id, seen);
+    const text = textOf(row.text);
+    const shots = asShots(row.shots);
+    const blocks = Array.isArray(row.blocks)
+      ? parseBlocks(row.blocks)
+      : legacyBlocks(id, text, shots);
+    steps.push({ id, ...mirrorBlocks(blocks), blocks });
   }
   return steps;
 }
@@ -250,8 +382,28 @@ export function saveReport(report: ExamReport) {
   localStorage.setItem(STORE, JSON.stringify(report));
 }
 
+function stepWriteup(step: WalkStep): boolean {
+  return exportBlocks(step).some(
+    (block) =>
+      (block.kind === "text" && Boolean(block.text.trim())) ||
+      (block.kind === "code" && Boolean(block.code.trim() || block.label.trim())),
+  );
+}
+
 function phaseWritten(intro: string, steps: WalkStep[]): boolean {
-  return Boolean(intro.trim() || steps.some((step) => step.text.trim()));
+  return Boolean(intro.trim() || steps.some(stepWriteup));
+}
+
+/** Summary text or any step a reader would see, including a screenshot or a link. */
+export function phaseHasContent(intro: string, steps: WalkStep[]): boolean {
+  return Boolean(intro.trim() || steps.some((step) => exportBlocks(step).length > 0));
+}
+
+export function privescPlaceholder(host: HostReport): string {
+  if (phaseHasContent(host.privesc, host.privescSteps)) return "";
+  return effectiveAccess(host) === "full"
+    ? "Not recorded."
+    : "Privilege escalation was not reached.";
 }
 
 export function hostStarted(host: HostReport): boolean {
@@ -336,7 +488,10 @@ export function withPhaseSteps(host: HostReport, phase: PhaseKey, steps: WalkSte
 }
 
 export function addStep(steps: WalkStep[], id: string): WalkStep[] {
-  return [...steps, { id, text: "", shots: [] }];
+  return [
+    ...steps,
+    withStepBlocks({ id, text: "", shots: [] }, [{ id: `${id}-text`, kind: "text", text: "" }]),
+  ];
 }
 
 export function removeStep(steps: WalkStep[], id: string): WalkStep[] {
@@ -353,19 +508,58 @@ export function moveStep(steps: WalkStep[], id: string, dir: -1 | 1): WalkStep[]
   return copy;
 }
 
-/** Steps that have a description or a screenshot. Blank rows stay in the editor only. */
+/** Steps that have something to read. Blank rows stay in the editor only. */
 export function stepsForExport(steps: WalkStep[]): WalkStep[] {
-  return steps.filter((step) => step.text.trim() || step.shots.length > 0);
+  return steps.filter((step) => exportBlocks(step).length > 0);
 }
 
 /** Step screenshots in reading order, then the host-level proof list. */
 export function hostShotList(host: HostReport): ShotMeta[] {
   return [
-    ...host.enumerationSteps.flatMap((step) => step.shots),
-    ...host.footholdSteps.flatMap((step) => step.shots),
-    ...host.privescSteps.flatMap((step) => step.shots),
+    ...host.enumerationSteps.flatMap(stepShotMetas),
+    ...host.footholdSteps.flatMap(stepShotMetas),
+    ...host.privescSteps.flatMap(stepShotMetas),
     ...host.shots,
   ];
+}
+
+export type FlagRow = {
+  host: string;
+  ip: string;
+  type: string;
+  local: string;
+  proof: string;
+};
+
+/** Started hosts, in report order. Empty flags stay visible as Not obtained. */
+export function flagRows(report: ExamReport): FlagRow[] {
+  return report.hosts.filter(hostStarted).map((host) => ({
+    host: hostLabel(host, hostKindIndex(report.hosts, host)),
+    ip: host.ip.trim() || "—",
+    type: host.kind === "ad" ? "Active Directory" : "Standalone",
+    local: host.localFlag.trim() || "Not obtained",
+    proof: host.proofFlag.trim() || "Not obtained",
+  }));
+}
+
+export type ReportReference = { host: string; title: string; url: string };
+
+/** http(s) links from steps, in the order the report is read. */
+export function reportReferences(report: ExamReport): ReportReference[] {
+  const refs: ReportReference[] = [];
+  for (const host of report.hosts.filter(hostStarted)) {
+    const name = hostLabel(host, hostKindIndex(report.hosts, host));
+    const steps = [...host.enumerationSteps, ...host.footholdSteps, ...host.privescSteps];
+    for (const step of steps) {
+      for (const block of exportBlocks(step)) {
+        if (block.kind !== "link") continue;
+        const url = httpUrl(block.url);
+        if (!url) continue;
+        refs.push({ host: name, title: block.title.trim() || url, url });
+      }
+    }
+  }
+  return refs;
 }
 
 function mapShotCaption(shots: ShotMeta[], shotId: string, caption: string): ShotMeta[] {
@@ -377,11 +571,28 @@ function withoutShot(shots: ShotMeta[], shotId: string): ShotMeta[] {
 }
 
 function mapStepShots(steps: WalkStep[], shotId: string, caption: string): WalkStep[] {
-  return steps.map((step) => ({ ...step, shots: mapShotCaption(step.shots, shotId, caption) }));
+  return steps.map((step) => {
+    const blocks = Array.isArray(step.blocks)
+      ? step.blocks.map((block) =>
+          block.kind === "shot" && block.shotId === shotId ? { ...block, caption } : block,
+        )
+      : step.blocks;
+    return {
+      ...step,
+      shots: mapShotCaption(step.shots, shotId, caption),
+      blocks,
+    };
+  });
 }
 
 function stripStepShots(steps: WalkStep[], shotId: string): WalkStep[] {
-  return steps.map((step) => ({ ...step, shots: withoutShot(step.shots, shotId) }));
+  return steps.map((step) => {
+    const blocks = Array.isArray(step.blocks)
+      ? step.blocks.filter((block) => block.kind !== "shot" || block.shotId !== shotId)
+      : step.blocks;
+    const next = { ...step, shots: withoutShot(step.shots, shotId), blocks };
+    return Array.isArray(blocks) ? withStepBlocks(next, blocks) : next;
+  });
 }
 
 /** Attach a screenshot. If the step is already gone, it stays on the host proof list. */
@@ -392,9 +603,12 @@ export function addShotMeta(host: HostReport, target: ShotTarget, shot: ShotMeta
       return withPhaseSteps(
         host,
         target.phase,
-        steps.map((step) =>
-          step.id === target.stepId ? { ...step, shots: [...step.shots, shot] } : step,
-        ),
+        steps.map((step) => {
+          if (step.id !== target.stepId) return step;
+          const block: ShotBlock = { id: shot.id, kind: "shot", shotId: shot.id, caption: shot.caption };
+          if (!Array.isArray(step.blocks)) return { ...step, shots: [...step.shots, shot] };
+          return withStepBlocks(step, [...step.blocks, block]);
+        }),
       );
     }
   }
