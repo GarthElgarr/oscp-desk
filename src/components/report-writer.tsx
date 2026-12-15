@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Camera, Download, ExternalLink, FolderDown } from "lucide-react";
+import { ReportBackup } from "@/components/report-backup";
 import {
   blankReport,
   hostLabel,
@@ -529,6 +530,17 @@ export function ReportWriter() {
         </div>
         {error ? <p className="text-sm text-dead">{error}</p> : null}
         {notice ? <p className="text-sm text-muted">{notice}</p> : null}
+        <ReportBackup
+          report={report}
+          shots={shots}
+          shotsReady={shotsReady}
+          onRestore={(next, nextShots) => {
+            setShots(nextShots);
+            setReport(next);
+            setOpenId(next.hosts[0]?.id ?? "");
+            setConfirmReset(false);
+          }}
+        />
         <PackChecklist base={reportFileBase(report)} />
         {preview ? <iframe title="Report preview" className="h-[70vh] w-full rounded-lg border border-border bg-white" srcDoc={html} /> : null}
 
