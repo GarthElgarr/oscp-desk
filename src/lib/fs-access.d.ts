@@ -10,6 +10,12 @@ interface FileSystemHandle {
   requestPermission(descriptor?: { mode?: "read" | "readwrite" }): Promise<PermissionState>;
 }
 
+interface FileSystemDirectoryHandle {
+  entries(): AsyncIterableIterator<[string, FileSystemHandle]>;
+  keys(): AsyncIterableIterator<string>;
+  values(): AsyncIterableIterator<FileSystemHandle>;
+}
+
 interface Window {
   showDirectoryPicker(options?: {
     id?: string;
