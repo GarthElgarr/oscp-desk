@@ -22,7 +22,12 @@ import { reportMarkdown } from "@/lib/report-md";
 import { buildReportPdf } from "@/lib/report-pdf";
 import { packCommands } from "@/lib/exam-rules";
 import { previewPathPrefix } from "@/lib/preview-path-prefix";
-import { captureScreenshot, screenCaptureAvailable } from "@/lib/report-capture";
+import { ScreenshotCrop } from "@/components/screenshot-crop";
+import {
+  captureScreenshot,
+  screenCaptureAvailable,
+  type ScreenshotCropChoice,
+} from "@/lib/report-capture";
 import {
   directoryPickerAvailable,
   loadShotDir,
@@ -35,6 +40,7 @@ import {
 import { deleteShot, fileToShot, loadShots, putShot, shotBytes, type StoredShot } from "@/lib/report-shots";
 import {
   FOLDER_PICKER_FALLBACK,
+  SCREENSHOT_CROP_CANCELLED,
   captureFailureMessage,
   directoryStep,
   isUserCancel,
@@ -107,7 +113,11 @@ export function ReportWriter() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [shotDirName, setShotDirName] = useState("");
+  const [cropBitmap, setCropBitmap] = useState<ImageBitmap | null>(null);
+  const [cropSession, setCropSession] = useState(0);
   const dirRef = useRef<FileSystemDirectoryHandle | null>(null);
+  const cropRequest = useRef<{ resolve: (choice: ScreenshotCropChoice) => void } | null>(null);
+  const aliveRef = useRef(true);
 
   useEffect(() => {
     const loaded = loadReport() ?? blankReport();
@@ -157,6 +167,16 @@ export function ReportWriter() {
       .catch(() => undefined);
     return () => {
       gone = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+      const pending = cropRequest.current;
+      cropRequest.current = null;
+      pending?.resolve({ action: "cancel" });
     };
   }, []);
 
@@ -279,6 +299,26 @@ export function ReportWriter() {
       });
   }
 
+  function chooseCrop(bitmap: ImageBitmap): Promise<ScreenshotCropChoice> {
+    return new Promise((resolve) => {
+      if (!aliveRef.current) {
+        resolve({ action: "cancel" });
+        return;
+      }
+      cropRequest.current = { resolve };
+      setCropBitmap(bitmap);
+      setCropSession((session) => session + 1);
+    });
+  }
+
+  function settleCrop(choice: ScreenshotCropChoice) {
+    const pending = cropRequest.current;
+    if (!pending) return;
+    cropRequest.current = null;
+    if (choice.action !== "retake") setCropBitmap(null);
+    pending.resolve(choice);
+  }
+
   function shoot(host: HostReport, index: number, save: boolean) {
     if (!report || capturing) return;
     setError("");
@@ -302,11 +342,15 @@ export function ReportWriter() {
             return;
           }
         }
-        let file: File;
+        let file: File | null;
         try {
-          file = await captureScreenshot();
+          file = await captureScreenshot(chooseCrop);
         } catch (err) {
           setError(captureFailureMessage(err));
+          return;
+        }
+        if (!file) {
+          setError(SCREENSHOT_CROP_CANCELLED);
           return;
         }
         const added = await addShot(host.id, file);
@@ -643,7 +687,7 @@ export function ReportWriter() {
                   </Field>
                   <div className="flex flex-col gap-2">
                     <span className="font-mono text-xs tracking-wide text-muted">SCREENSHOTS</span>
-                    <p className="text-xs text-muted">One frame per flag: the command, id or whoami, the IP, and the flag. Do not crop the prompt. Screenshot shares a screen or window and keeps one frame. Screenshot + save also writes that JPEG into a folder you choose.</p>
+                    <p className="text-xs text-muted">One frame per flag: the command, id or whoami, the IP, and the flag. Do not crop the prompt. After you share a screen or window, drag a rectangle to trim desktop chrome and other windows from that frame. Screenshot + save also writes that JPEG into a folder you choose.</p>
                     {!screenCaptureAvailable() ? (
                       <p className="text-xs text-muted">Screen capture is not available in this browser. Use Add screenshot to upload an image instead.</p>
                     ) : null}
@@ -739,6 +783,15 @@ export function ReportWriter() {
           );
         })}
       </div>
+      {cropBitmap ? (
+        <ScreenshotCrop
+          key={cropSession}
+          bitmap={cropBitmap}
+          onConfirm={(rect) => settleCrop({ action: "use", rect })}
+          onRetake={() => settleCrop({ action: "retake" })}
+          onCancel={() => settleCrop({ action: "cancel" })}
+        />
+      ) : null}
     </article>
   );
 }

@@ -37,6 +37,8 @@ export const FOLDER_PICKER_FALLBACK =
 export const SCREEN_CAPTURE_UNSUPPORTED =
   "This browser cannot capture the screen. Use Add screenshot to upload an image.";
 
+export const SCREENSHOT_CROP_CANCELLED = "Screenshot crop was cancelled. No screenshot was added.";
+
 export type DirPermission = "granted" | "denied" | "prompt" | "missing";
 export type DirStep = "use" | "request" | "pick";
 
