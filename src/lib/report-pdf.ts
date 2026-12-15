@@ -1,4 +1,4 @@
-import { effectiveAccess, hostKindIndex, hostLabel, hostStarted, hostTitle, normaliseOsid, reachedLabel, scoreCaveat, type ExamReport, type HostReport } from "./report-model.ts";
+import { effectiveAccess, hostKindIndex, hostLabel, hostStarted, hostTitle, normaliseOsid, reachedLabel, scoreCaveat, stepsForExport, type ExamReport, type HostReport, type WalkStep } from "./report-model.ts";
 
 export type JpegShot = { jpeg: Uint8Array; w: number; h: number };
 
@@ -255,25 +255,42 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
     const ih = Math.max(1, Math.round(shot.h));
     let dw = CONTENT_W;
     let dh = (ih * dw) / iw;
-    const maxH = 360;
     if (!Number.isFinite(dh) || dh <= 0) {
       missingFigure(caption);
       return;
     }
+    const captionText = `Figure ${figure + 1}. ${caption.trim() || "Proof screenshot."}`;
+    const captionRows = wrap(captionText, 9, false, CONTENT_W);
+    const kept = Math.min(8, Math.max(1, captionRows.length));
+    const captionH = 4 + kept * 13 + 6;
+    const maxH = Math.min(360, Math.max(120, 734 - captionH));
     if (dh > maxH) {
       dh = maxH;
       dw = (iw * dh) / ih;
     }
-    if (y - (dh + 28) < 52) page();
+    if (y - (dh + captionH) < 52) page();
+    const room = y - 52 - captionH;
+    if (room > 40 && dh > room) {
+      dh = room;
+      dw = Math.min(CONTENT_W, (iw * dh) / ih);
+    }
     figure += 1;
     y -= dh;
     const name = `Im${figure}`;
     const x = LEFT + Math.max(0, (CONTENT_W - dw) / 2);
     cur().images.push({ name, jpeg, w: iw, h: ih, ref: 0 });
     cur().cmds.push("q", `${dw.toFixed(2)} 0 0 ${dh.toFixed(2)} ${x.toFixed(2)} ${y.toFixed(2)} cm`, `/${name} Do`, "Q");
+    const rows = wrap(`Figure ${figure}. ${caption.trim() || "Proof screenshot."}`, 9, false, CONTENT_W);
     gap(4);
-    line(`Figure ${figure}. ${caption.trim() || "Proof screenshot."}`, "F1", 9, false, "0.25 0.25 0.25");
+    for (const row of rows.slice(0, 8)) {
+      y -= 9;
+      if (row) {
+        cur().cmds.push("0.25 0.25 0.25 rg", "BT", "/F1 9 Tf", `1 0 0 1 ${LEFT} ${y.toFixed(2)} Tm`, `${pdfString(row)} Tj`, "ET");
+      }
+      y -= 4;
+    }
     gap(6);
+    for (const row of rows.slice(8)) line(row, "F1", 9, false, "0.25 0.25 0.25");
   }
 
   function missingFigure(caption: string) {
@@ -282,21 +299,45 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
     gap(6);
   }
 
+  function shotLine(id: string, caption: string) {
+    const file = shots.get(id);
+    const label = caption.trim() || "Proof screenshot.";
+    if (!file) {
+      missingFigure(label);
+      return;
+    }
+    image(file, label);
+  }
+
+  function phase(numberTitle: string, intro: string, steps: WalkStep[], empty: string) {
+    heading(numberTitle, 12, 8);
+    const visible = stepsForExport(steps);
+    if (intro.trim()) prose(intro, "");
+    else if (!visible.length) prose("", empty);
+    visible.forEach((step, index) => {
+      heading(`Step ${index + 1}`, 11, 6);
+      if (step.text.trim()) prose(step.text, "");
+      for (const shot of step.shots) shotLine(shot.id, shot.caption);
+    });
+  }
+
   function hostBlock(host: HostReport, number: string) {
     const index = hostKindIndex(report.hosts, host);
     heading(`${number} ${hostTitle(host, index)}`, 13, 12);
     paragraph(`Reached: ${reachedLabel(host)}.`, "F1", 11, false, 14);
-    heading(`${number}.1 Service enumeration`, 12, 8);
-    prose(host.enumeration, "Not recorded.");
+    phase(`${number}.1 Service enumeration`, host.enumeration, host.enumerationSteps, "Not recorded.");
     heading(`${number}.2 Vulnerability`, 12, 8);
     prose(
       [host.vulnName.trim() && `Name: ${host.vulnName.trim()}`, host.severity.trim() && `Severity: ${host.severity.trim()}`, host.vulnExplanation.trim()].filter(Boolean).join("\n"),
       "Not recorded.",
     );
-    heading(`${number}.3 Initial access`, 12, 8);
-    prose(host.foothold, "Not recorded.");
-    heading(`${number}.4 Privilege escalation`, 12, 8);
-    prose(host.privesc, effectiveAccess(host) === "full" ? "Not recorded." : "Privilege escalation was not reached.");
+    phase(`${number}.3 Initial access`, host.foothold, host.footholdSteps, "Not recorded.");
+    phase(
+      `${number}.4 Privilege escalation`,
+      host.privesc,
+      host.privescSteps,
+      effectiveAccess(host) === "full" ? "Not recorded." : "Privilege escalation was not reached.",
+    );
     heading(`${number}.5 Exploit code`, 12, 8);
     prose(
       [host.exploitUrl.trim() && `Original: ${host.exploitUrl.trim()}`, host.exploitCode.trim() && `Modified code:\n${host.exploitCode.trim()}`, host.exploitChanges.trim() && `Changes: ${host.exploitChanges.trim()}`].filter(Boolean).join("\n\n"),
@@ -307,14 +348,9 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
     heading(`${number}.7 Proof`, 12, 8);
     paragraph(`local.txt: ${host.localFlag.trim() || "Not obtained."}`, "F1", 11, false, 14);
     paragraph(`proof.txt: ${host.proofFlag.trim() || "Not obtained."}`, "F1", 11, false, 14);
-    for (const shot of host.shots) {
-      const file = shots.get(shot.id);
-      const caption = shot.caption.trim() || "Proof screenshot.";
-      if (!file) {
-        missingFigure(caption);
-        continue;
-      }
-      image(file, caption);
+    if (host.shots.length) {
+      heading("Proof and other evidence", 11, 6);
+      for (const shot of host.shots) shotLine(shot.id, shot.caption);
     }
   }
 
