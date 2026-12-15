@@ -23,6 +23,7 @@ import {
   stepBlocks,
   stepShotMetas,
   withStepBlocks,
+  REPORT_EXTERNAL_EVENT,
   REPORT_STORE_KEY,
   reachedLabel,
   reachedWarning,
@@ -602,20 +603,30 @@ export function ReportWriter() {
   }, []);
 
   // The report can be open in the desk and in its own tab. Pick up edits made in the other one,
-  // so a stale copy here never writes over them.
+  // so a stale copy here never writes over them. Send to report writes from this same tab.
   useEffect(() => {
-    function onStorage(event: StorageEvent) {
-      if (event.key !== REPORT_STORE_KEY || event.newValue === null) return;
-      const next = loadReport();
-      if (!next) return;
+    function apply(next: ExamReport) {
       setReport(next);
       const ids = assetIds(next);
       void loadShots(ids)
         .then((loaded) => setShots((current) => new Map([...current, ...loaded])))
         .catch(() => undefined);
     }
+    function onStorage(event: StorageEvent) {
+      if (event.key !== REPORT_STORE_KEY || event.newValue === null) return;
+      const next = loadReport();
+      if (next) apply(next);
+    }
+    function onExternal() {
+      const next = loadReport();
+      if (next) apply(next);
+    }
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    window.addEventListener(REPORT_EXTERNAL_EVENT, onExternal);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(REPORT_EXTERNAL_EVENT, onExternal);
+    };
   }, []);
 
   useEffect(() => {

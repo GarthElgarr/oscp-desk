@@ -5,13 +5,30 @@ export const AUDIT_CAP = 200;
 export const MSF_CAP = 32;
 export const SCOPE_CAP = 16;
 
+/** Short label such as MS01. Older ledgers only had a note, so this starts empty. */
+const HOSTNAME_CAP = 64;
+/** Flag strings copied into the report. The capture ticks are separate. */
+const FLAG_TEXT_CAP = 128;
+
 export type ExamHost = {
   ip: string;
+  hostname: string;
   note: string;
   startedAt: number;
+  /** Tick: local.txt was captured. Not the flag string. */
   flagLocal: boolean;
+  /** Tick: proof.txt was captured. Not the flag string. */
   flagProof: boolean;
+  /** local.txt value. Empty when it has not been typed. */
+  localFlagText: string;
+  /** proof.txt value. Empty when it has not been typed. */
+  proofFlagText: string;
 };
+
+export function hostTrackerLabel(host: Pick<ExamHost, "hostname" | "ip">): string {
+  const name = host.hostname.trim();
+  return name ? `${name} · ${host.ip}` : host.ip;
+}
 
 export type MsfEntry = {
   host: string;
@@ -190,7 +207,16 @@ export function parseLedger(input: unknown, now = Date.now()): ExamLedger | null
     if (!ip || hostStarted === null || typeof host.flagLocal !== "boolean" || typeof host.flagProof !== "boolean") return null;
     if (hosts.some((existing) => existing.ip === ip)) return null;
     if (scope.length > 0 && !ipInScope(ip, scope)) return null;
-    hosts.push({ ip, note: cleanText(host.note, 200), startedAt: hostStarted, flagLocal: host.flagLocal, flagProof: host.flagProof });
+    hosts.push({
+      ip,
+      hostname: cleanText(host.hostname, HOSTNAME_CAP),
+      note: cleanText(host.note, 200),
+      startedAt: hostStarted,
+      flagLocal: host.flagLocal,
+      flagProof: host.flagProof,
+      localFlagText: cleanText(host.localFlagText, FLAG_TEXT_CAP),
+      proofFlagText: cleanText(host.proofFlagText, FLAG_TEXT_CAP),
+    });
   }
   if (!Array.isArray(row.msf) || row.msf.length > MSF_CAP) return null;
   const msf: MsfEntry[] = [];
@@ -348,13 +374,25 @@ function applyHost(current: ExamLedger, row: Record<string, unknown>, now: numbe
   }
   const existing = current.hosts.find((host) => host.ip === ip);
   if (!existing && current.hosts.length >= HOST_CAP) return { ledger: current, error: `The tracker holds ${HOST_CAP} hosts. Remove one first.` };
+  const hostname = row.hostname === undefined ? (existing?.hostname ?? "") : cleanText(row.hostname, HOSTNAME_CAP);
   const note = row.note === undefined ? (existing?.note ?? "") : cleanText(row.note, 200);
   const startedAt = row.startedAt === undefined ? (existing?.startedAt ?? 0) : stamp(row.startedAt, now);
   if (startedAt === null) return { ledger: current, error: "That box timer is not a time this desk can store." };
   const flagLocal = typeof row.flagLocal === "boolean" ? row.flagLocal : (existing?.flagLocal ?? false);
   const flagProof = typeof row.flagProof === "boolean" ? row.flagProof : (existing?.flagProof ?? false);
-  const host: ExamHost = { ip, note, startedAt, flagLocal, flagProof };
-  if (existing && existing.note === note && existing.startedAt === startedAt && existing.flagLocal === flagLocal && existing.flagProof === flagProof) {
+  const localFlagText = row.localFlagText === undefined ? (existing?.localFlagText ?? "") : cleanText(row.localFlagText, FLAG_TEXT_CAP);
+  const proofFlagText = row.proofFlagText === undefined ? (existing?.proofFlagText ?? "") : cleanText(row.proofFlagText, FLAG_TEXT_CAP);
+  const host: ExamHost = { ip, hostname, note, startedAt, flagLocal, flagProof, localFlagText, proofFlagText };
+  if (
+    existing &&
+    existing.hostname === hostname &&
+    existing.note === note &&
+    existing.startedAt === startedAt &&
+    existing.flagLocal === flagLocal &&
+    existing.flagProof === flagProof &&
+    existing.localFlagText === localFlagText &&
+    existing.proofFlagText === proofFlagText
+  ) {
     return { ledger: current };
   }
   const hosts = existing ? current.hosts.map((item) => (item.ip === ip ? host : item)) : current.hosts.concat(host);

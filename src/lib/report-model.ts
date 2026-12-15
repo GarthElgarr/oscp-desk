@@ -79,6 +79,8 @@ export type Gap = { level: "miss" | "warn"; text: string };
 const STORE = "oscp-exam-report-v1";
 /** localStorage key, so another tab can tell when the report changed. */
 export const REPORT_STORE_KEY = STORE;
+/** Same-tab signal. storage events do not fire in the tab that wrote the report. */
+export const REPORT_EXTERNAL_EVENT = "oscp-report-external";
 
 export function hostTemplate(kind: HostReport["kind"], id: string): HostReport {
   return {
@@ -404,6 +406,75 @@ export function loadReport(): ExamReport | null {
 
 export function saveReport(report: ExamReport) {
   localStorage.setItem(STORE, JSON.stringify(report));
+}
+
+/** Save, then tell a report writer open in this tab to reload. */
+export function publishReport(report: ExamReport) {
+  saveReport(report);
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(REPORT_EXTERNAL_EVENT));
+}
+
+/** What Send to report copies. Ticks stay on the ledger; these strings are the flag values. */
+export type ReportHostSend = {
+  ip: string;
+  hostname: string;
+  localFlagText: string;
+  proofFlagText: string;
+};
+
+export type SendHostResult = {
+  report: ExamReport;
+  /** skipped: no IP, so the report is unchanged. */
+  outcome: "added" | "updated" | "skipped";
+  hostId: string;
+};
+
+function unusedHostId(hosts: readonly { id: string }[], requested: string): string {
+  const seen = new Set(hosts.map((host) => host.id));
+  const base = requested.trim() || "ledger-host";
+  if (!seen.has(base)) return base;
+  let n = 2;
+  while (seen.has(`${base}-${n}`)) n += 1;
+  return `${base}-${n}`;
+}
+
+/**
+ * Copy one ledger host into the exam report, matched by IP.
+ *
+ * Ledger ticks (flagLocal / flagProof) are not stored on the report and do not
+ * clear a flag. localFlag and proofFlag receive localFlagText and proofFlagText.
+ * A non-empty hostname or flag string replaces that field. An empty one does not,
+ * so a send cannot blank a value already written. IP is set to the ledger IP.
+ * Steps, screenshots, enumeration, foothold, privesc, vulnerability text, OS,
+ * REACHED, Complete, and kind stay as they are. A host with no matching IP is
+ * appended as a blank standalone.
+ */
+export function sendHostToReport(report: ExamReport, source: ReportHostSend, id: string): SendHostResult {
+  const ip = source.ip.trim();
+  if (!ip) return { report, outcome: "skipped", hostId: "" };
+  const hostname = source.hostname.trim();
+  const localFlag = source.localFlagText.trim();
+  const proofFlag = source.proofFlagText.trim();
+  const index = report.hosts.findIndex((host) => host.ip.trim() === ip);
+  if (index === -1) {
+    const hostId = unusedHostId(report.hosts, id);
+    const host = hostTemplate("standalone", hostId);
+    host.ip = ip;
+    host.hostname = hostname;
+    host.localFlag = localFlag;
+    host.proofFlag = proofFlag;
+    return { report: { ...report, hosts: [...report.hosts, host] }, outcome: "added", hostId };
+  }
+  const current = report.hosts[index];
+  const next: HostReport = {
+    ...current,
+    ip,
+    hostname: hostname || current.hostname,
+    localFlag: localFlag || current.localFlag,
+    proofFlag: proofFlag || current.proofFlag,
+  };
+  const hosts = report.hosts.map((host, item) => (item === index ? next : host));
+  return { report: { ...report, hosts }, outcome: "updated", hostId: current.id };
 }
 
 function stepWriteup(step: WalkStep): boolean {
