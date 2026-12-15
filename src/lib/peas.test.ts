@@ -1,13 +1,35 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { peasBytesOk, peasHostOk, pickAsset } from "./peas.ts";
+import { STANDARD_UPLOADS, peasBytesOk, peasHostOk, pickAsset } from "./peas.ts";
 
-test("only the GitHub release hosts are accepted", () => {
+test("GitHub and Sysinternals hosts are accepted", () => {
   assert.equal(peasHostOk("https://github.com/peass-ng/PEASS-ng/releases/latest/download/linpeas.sh"), true);
   assert.equal(peasHostOk("https://objects.githubusercontent.com/github-production-release-asset-1/linpeas.sh"), true);
+  assert.equal(peasHostOk("https://release-assets.githubusercontent.com/accesschk.exe"), true);
   assert.equal(peasHostOk("https://api.github.com/repos/jpillora/chisel/releases/latest"), true);
+  assert.equal(peasHostOk("https://live.sysinternals.com/accesschk.exe"), true);
+  assert.equal(peasHostOk("https://download.sysinternals.com/files/SysinternalsSuite.zip"), true);
   assert.equal(peasHostOk("https://example.com/linpeas.sh"), false);
   assert.equal(peasHostOk("http://github.com/linpeas.sh"), false);
+  assert.equal(peasHostOk("http://live.sysinternals.com/accesschk.exe"), false);
+  assert.equal(peasHostOk("https://evil.live.sysinternals.com/accesschk.exe"), false);
+  assert.equal(peasHostOk("https://live.sysinternals.com.evil.example/accesschk.exe"), false);
+  assert.equal(peasHostOk("https://github.com.evil.example/linpeas.sh"), false);
+  assert.equal(peasHostOk("https://not-sysinternals.com/accesschk.exe"), false);
+});
+
+test("accesschk.exe is a standard upload and is not fetched by this test", () => {
+  const item = STANDARD_UPLOADS.find((row) => row.name === "accesschk.exe");
+  assert.ok(item);
+  if (!item) return;
+  assert.equal(item.pack, "raw");
+  if (item.pack !== "raw") return;
+  assert.equal(item.url, "https://live.sysinternals.com/accesschk.exe");
+  assert.equal(peasHostOk(item.url), true);
+  const exe = new Uint8Array(80);
+  exe[0] = 0x4d;
+  exe[1] = 0x5a;
+  assert.equal(peasBytesOk("accesschk.exe", 9000, exe), true);
 });
 
 test("an HTML page is not saved as a transfer file", () => {

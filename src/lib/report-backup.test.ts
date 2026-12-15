@@ -367,7 +367,7 @@ test("a backup round-trips code and links, and an older step without blocks stil
 
 test("a backup keeps the theme, the logo, shot order, and complete, and an older file still loads", () => {
   const { report, shots } = sample();
-  report.theme = "blueprint";
+  report.theme = "matrix-phosphor";
   report.logoId = "logo-1";
   report.hosts[0].complete = true;
   report.hosts[0].shots = [
@@ -380,7 +380,7 @@ test("a backup keeps the theme, the logo, shot order, and complete, and an older
   const raw = serialiseBackup(report, withLogo, 3, WHEN);
   const parsed = parseBackup(raw);
   assert.ok(parsed);
-  assert.equal(parsed.report.theme, "blueprint");
+  assert.equal(parsed.report.theme, "matrix-phosphor");
   assert.equal(parsed.report.logoId, "logo-1");
   assert.equal(parsed.report.hosts[0].complete, true);
   assert.deepEqual(

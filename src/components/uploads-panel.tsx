@@ -138,7 +138,7 @@ export function UploadsPanel() {
         <p className="font-mono text-xs text-primary">Transfer</p>
         <h2 className="text-lg font-semibold">Pull a file onto the target</h2>
         <p className="mt-1 text-sm text-muted">
-          Put the file in the uploads folder, or use Upload for file transfer. Port 80 serves that folder, so anyone who can reach this machine on port 80 can download the files. Paste the command on the target. The address is your tun0 address. 127.0.0.1 is this desk, and the target cannot reach it. linpeas, winpeas, chisel, and the Ligolo agent are fetched into this folder when it is opened. The tunnel builder uses the names chisel, chisel.exe, agent, and agent.exe. Nothing here is executed.
+          Put the file in the uploads folder, or use Upload for file transfer. Port 80 serves that folder, so anyone who can reach this machine on port 80 can download the files. Paste the command on the target. The address is your tun0 address. 127.0.0.1 is this desk, and the target cannot reach it. linpeas, winpeas, accesschk.exe, chisel, and the Ligolo agent are fetched into this folder when it is opened. The tunnel builder uses the names chisel, chisel.exe, agent, and agent.exe. Nothing here is executed.
         </p>
       </div>
       <div className="flex flex-col gap-4 px-4 py-4">

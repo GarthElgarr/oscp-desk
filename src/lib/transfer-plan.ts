@@ -102,6 +102,7 @@ export function transferPortWarning(port: string, host: FileHostNotice = { port:
 export const TRANSFER_PRESETS = [
   { id: "linpeas", file: "linpeas.sh" },
   { id: "winpeas", file: "winPEASx64.exe" },
+  { id: "accesschk", file: "accesschk.exe" },
   { id: "pspy", file: "pspy64" },
   { id: "godpotato", file: "GodPotato-NET4.exe" },
   { id: "chisel", file: "chisel" },

@@ -171,13 +171,13 @@ export function reportHtml(report: ExamReport, shots: Map<string, ShotFile>): st
   const lockup = brandLockup(logo, false);
   const coverLockup = brandLockup(logo, true);
   return `<!DOCTYPE html>
-<html lang="en" data-theme="${esc(theme.id)}">
+<html lang="en" data-theme="${esc(theme.id)}" data-kind="${esc(theme.kind)}">
 <head>
   <meta charset="utf-8" />
   <title>${esc(title)}</title>
   <style>${themeDocumentCss(theme)}</style>
 </head>
-<body class="chrome-${theme.chrome} rule-${theme.headingRule} table-${theme.table} code-${theme.code} cap-${theme.caption}">
+<body class="kind-${theme.kind} chrome-${theme.chrome} rule-${theme.headingRule} table-${theme.table} code-${theme.code} cap-${theme.caption} effect-${theme.effect} marker-${theme.marker}">
 <header class="letterhead">
   ${lockup}
   <span>OSCP Exam Report</span>
