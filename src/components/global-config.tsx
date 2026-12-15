@@ -1,9 +1,10 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { deskFetch } from "@/lib/desk-fetch";
 import { getGlobals, getGlobalsServer, setGlobals, subscribeGlobals } from "@/lib/desk-globals";
-import { postExam } from "@/lib/exam-client";
+import { postExam, type ExamPost } from "@/lib/exam-client";
 import { getExam, getExamServer, setExam, subscribeExam } from "@/lib/exam-lock";
-import { examAttemptLocked, ipInScope, ledgerPristine, type ExamLedger } from "@/lib/exam-ledger";
+import { examAttemptLocked, ipInScope, ledgerPristine, type ExamHost, type ExamLedger } from "@/lib/exam-ledger";
+import { blankReport, loadReport, publishReport, sendHostToReport } from "@/lib/report-model";
 import { examClock, formatLeft, passRule } from "@/lib/exam-rules";
 import { previewPathPrefix } from "@/lib/preview-path-prefix";
 import { hostOrIp } from "@/lib/scope-target";
@@ -19,6 +20,217 @@ function revshellHref(ip: string): string {
 
 function when(at: number): string {
   return new Date(at).toISOString().slice(0, 19).replace("T", " ");
+}
+
+function HostRow({
+  host,
+  now,
+  onPush,
+}: {
+  host: ExamHost;
+  now: number;
+  onPush: (body: unknown) => Promise<ExamPost>;
+}) {
+  const [hostname, setHostname] = useState(host.hostname);
+  const [note, setNote] = useState(host.note);
+  const [localFlagText, setLocalFlagText] = useState(host.localFlagText);
+  const [proofFlagText, setProofFlagText] = useState(host.proofFlagText);
+  const [status, setStatus] = useState("");
+  const sending = useRef(false);
+  const editing = useRef<null | "hostname" | "note" | "local" | "proof">(null);
+
+  useEffect(() => {
+    if (editing.current !== "hostname") setHostname(host.hostname);
+    if (editing.current !== "note") setNote(host.note);
+    if (editing.current !== "local") setLocalFlagText(host.localFlagText);
+    if (editing.current !== "proof") setProofFlagText(host.proofFlagText);
+  }, [host.hostname, host.note, host.localFlagText, host.proofFlagText]);
+
+  function saveText(patch: {
+    hostname?: string;
+    note?: string;
+    localFlagText?: string;
+    proofFlagText?: string;
+  }) {
+    void onPush({ action: "host", ip: host.ip, ...patch });
+  }
+
+  async function sendToReport() {
+    if (sending.current) return;
+    sending.current = true;
+    setStatus("");
+    try {
+      const result = await onPush({
+        action: "host",
+        ip: host.ip,
+        hostname,
+        note,
+        localFlagText,
+        proofFlagText,
+      });
+      if (result.error || !result.ledger) return;
+      const saved = result.ledger.hosts.find((item) => item.ip === host.ip);
+      if (!saved) return;
+      const current = loadReport() ?? blankReport();
+      const sent = sendHostToReport(
+        current,
+        {
+          ip: saved.ip,
+          hostname: saved.hostname,
+          localFlagText: saved.localFlagText,
+          proofFlagText: saved.proofFlagText,
+        },
+        crypto.randomUUID(),
+      );
+      if (sent.outcome === "skipped") return;
+      publishReport(sent.report);
+      const name = saved.hostname.trim() || saved.ip;
+      setStatus(
+        sent.outcome === "added"
+          ? `Added ${name} to the report.`
+          : `Updated ${name} in the report. Existing write-up kept.`,
+      );
+    } catch {
+      setStatus("The report could not be saved in this browser.");
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  return (
+    <li className="rounded-lg border border-border px-3 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="font-mono text-sm text-fg">{host.ip}</p>
+        <button
+          type="button"
+          className="text-sm text-muted underline"
+          onClick={() => void onPush({ action: "host", ip: host.ip, remove: true })}
+        >
+          Remove
+        </button>
+      </div>
+      <p className="mt-1 text-sm text-fg">
+        {host.startedAt
+          ? `On this box: ${formatLeft(now - host.startedAt)}.`
+          : "Box timer not started."}
+      </p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <button
+          type="button"
+          className={btn}
+          onClick={() =>
+            void onPush({ action: "host", ip: host.ip, startedAt: host.startedAt ? 0 : Date.now() })
+          }
+        >
+          {host.startedAt ? "Stop box timer" : "Start box timer"}
+        </button>
+        <label className="inline-flex min-h-11 items-center gap-2 text-sm text-fg">
+          <input
+            type="checkbox"
+            checked={host.flagLocal}
+            onChange={(event) =>
+              void onPush({ action: "host", ip: host.ip, flagLocal: event.target.checked })
+            }
+          />
+          local.txt
+        </label>
+        <label className="inline-flex min-h-11 items-center gap-2 text-sm text-fg">
+          <input
+            type="checkbox"
+            checked={host.flagProof}
+            onChange={(event) =>
+              void onPush({ action: "host", ip: host.ip, flagProof: event.target.checked })
+            }
+          />
+          proof.txt
+        </label>
+      </div>
+      <label className="mt-2 flex flex-col gap-1 text-sm">
+        <span className="font-mono text-xs tracking-wide text-muted">HOSTNAME</span>
+        <input
+          className={control}
+          value={hostname}
+          placeholder="MS01"
+          spellCheck={false}
+          aria-label={`Hostname for ${host.ip}`}
+          onFocus={() => {
+            editing.current = "hostname";
+          }}
+          onChange={(event) => setHostname(event.target.value)}
+          onBlur={() => {
+            editing.current = null;
+            if (hostname !== host.hostname) saveText({ hostname });
+          }}
+        />
+      </label>
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="font-mono text-xs tracking-wide text-muted">FLAG</span>
+          <input
+            className={control}
+            value={localFlagText}
+            placeholder="local.txt value"
+            spellCheck={false}
+            aria-label={`Flag for ${host.ip}`}
+            onFocus={() => {
+              editing.current = "local";
+            }}
+            onChange={(event) => setLocalFlagText(event.target.value)}
+            onBlur={() => {
+              editing.current = null;
+              if (localFlagText !== host.localFlagText) saveText({ localFlagText });
+            }}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="font-mono text-xs tracking-wide text-muted">PROOF.TXT</span>
+          <input
+            className={control}
+            value={proofFlagText}
+            placeholder="proof.txt value"
+            spellCheck={false}
+            aria-label={`proof.txt for ${host.ip}`}
+            onFocus={() => {
+              editing.current = "proof";
+            }}
+            onChange={(event) => setProofFlagText(event.target.value)}
+            onBlur={() => {
+              editing.current = null;
+              if (proofFlagText !== host.proofFlagText) saveText({ proofFlagText });
+            }}
+          />
+        </label>
+      </div>
+      <label className="mt-2 flex flex-col gap-1 text-sm">
+        <span className="font-mono text-xs tracking-wide text-muted">NOTE</span>
+        <input
+          className={control}
+          value={note}
+          placeholder="What you have, what is left."
+          spellCheck={false}
+          aria-label={`Note for ${host.ip}`}
+          onFocus={() => {
+            editing.current = "note";
+          }}
+          onChange={(event) => setNote(event.target.value)}
+          onBlur={() => {
+            editing.current = null;
+            if (note !== host.note) saveText({ note });
+          }}
+        />
+      </label>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button type="button" className={btn} onClick={() => void sendToReport()}>
+          Send to report
+        </button>
+        {status ? (
+          <p className="text-sm text-fg" role="status">
+            {status}
+          </p>
+        ) : null}
+      </div>
+    </li>
+  );
 }
 
 function downloadLedger(ledger: ExamLedger) {
@@ -226,44 +438,13 @@ export function GlobalConfig() {
         <div className="mt-4 border-t border-border pt-3">
           <p className="font-mono text-xs tracking-wide text-primary">HOSTS</p>
           <p className="mt-1 text-sm text-muted">
-            One row per machine. The box timer is time on that host. The exam timer above is the proctor clock. local.txt and proof.txt are ticks, not a point total.
+            One row per machine. The box timer is time on that host. The exam timer above is the proctor clock. Ticks mark local.txt and proof.txt as captured. The flag boxes are the strings. Send to report copies the IP, hostname, and those strings onto the matching report host, or adds one. An empty string does not clear a value already in the report, and a write-up already there is kept.
             {ledger ? ` Ticked: ${ledger.hosts.filter((host) => host.flagLocal).length} local, ${ledger.hosts.filter((host) => host.flagProof).length} proof.` : ""}
           </p>
           {ledger ? (
             <ul className="mt-2 flex flex-col gap-3">
               {ledger.hosts.map((host) => (
-                <li key={host.ip} className="rounded-lg border border-border px-3 py-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="font-mono text-sm text-fg">{host.ip}</p>
-                    <button type="button" className="text-sm text-muted underline" onClick={() => void push({ action: "host", ip: host.ip, remove: true })}>
-                      Remove
-                    </button>
-                  </div>
-                  <p className="mt-1 text-sm text-fg">{host.startedAt ? `On this box: ${formatLeft(now - host.startedAt)}.` : "Box timer not started."}</p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <button type="button" className={btn} onClick={() => void push({ action: "host", ip: host.ip, startedAt: host.startedAt ? 0 : Date.now() })}>
-                      {host.startedAt ? "Stop box timer" : "Start box timer"}
-                    </button>
-                    <label className="inline-flex min-h-11 items-center gap-2 text-sm text-fg">
-                      <input type="checkbox" checked={host.flagLocal} onChange={(event) => void push({ action: "host", ip: host.ip, flagLocal: event.target.checked })} />
-                      local.txt
-                    </label>
-                    <label className="inline-flex min-h-11 items-center gap-2 text-sm text-fg">
-                      <input type="checkbox" checked={host.flagProof} onChange={(event) => void push({ action: "host", ip: host.ip, flagProof: event.target.checked })} />
-                      proof.txt
-                    </label>
-                  </div>
-                  <input
-                    className={control + " mt-2"}
-                    key={host.ip}
-                    defaultValue={host.note}
-                    placeholder="Note. What you have, what is left."
-                    spellCheck={false}
-                    onBlur={(event) => {
-                      if (event.target.value !== host.note) void push({ action: "host", ip: host.ip, note: event.target.value });
-                    }}
-                  />
-                </li>
+                <HostRow key={host.ip} host={host} now={now} onPush={push} />
               ))}
             </ul>
           ) : (

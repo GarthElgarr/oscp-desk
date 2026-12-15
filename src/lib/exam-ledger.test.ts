@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { applyLedger, emptyLedger, examApiBody, ipInScope, parseLedger, scopeNarrowed, type AuditEntry, type ExamLedger } from "./exam-ledger.ts";
+import { applyLedger, emptyLedger, examApiBody, hostTrackerLabel, ipInScope, parseLedger, scopeNarrowed, type AuditEntry, type ExamLedger } from "./exam-ledger.ts";
 
 const NOW = Date.parse("2026-06-01T12:00:00Z");
 
@@ -211,11 +211,68 @@ test("backup restore keeps the ledger and appends an audit line", () => {
 
 test("the audit log drops the oldest line at the cap", () => {
   const audit: AuditEntry[] = Array.from({ length: 200 }, (_, index) => ({ at: NOW - 200 + index, kind: "host", detail: `n${index}` }));
-  const full = ledger({ audit, hosts: [{ ip: "10.10.10.10", note: "", startedAt: 0, flagLocal: false, flagProof: false }] });
+  const full = ledger({ audit, hosts: [{ ip: "10.10.10.10", hostname: "", note: "", startedAt: 0, flagLocal: false, flagProof: false, localFlagText: "", proofFlagText: "" }] });
   const next = applyLedger(full, { action: "host", ip: "10.10.10.10", note: "updated" }, NOW);
   assert.equal(next.ledger.audit.length, 200);
   assert.equal(next.ledger.audit[0].detail, "n1");
   assert.equal(next.ledger.audit.at(-1)?.detail, "updated 10.10.10.10");
+});
+
+
+test("an older host loads with an empty hostname and empty flag strings", () => {
+  const parsed = parseLedger(
+    {
+      on: true,
+      startedAt: 0,
+      meterpreterHost: "",
+      scope: [],
+      hosts: [{ ip: "10.10.10.10", note: "was the label", startedAt: 0, flagLocal: true, flagProof: false, hostname: 4, localFlagText: null }],
+      msf: [],
+      audit: [],
+    },
+    NOW,
+  );
+  assert.ok(parsed);
+  assert.equal(parsed.hosts[0].note, "was the label");
+  assert.equal(parsed.hosts[0].hostname, "");
+  assert.equal(parsed.hosts[0].localFlagText, "");
+  assert.equal(parsed.hosts[0].proofFlagText, "");
+  assert.equal(parsed.hosts[0].flagLocal, true);
+  assert.equal(parsed.hosts[0].flagProof, false);
+  assert.equal(hostTrackerLabel(parsed.hosts[0]), "10.10.10.10");
+  const named = applyLedger(parsed, { action: "host", ip: "10.10.10.10", hostname: "MS01", localFlagText: "local-flag-value", proofFlagText: "proof-flag-value" }, NOW);
+  assert.equal(named.error, undefined);
+  assert.equal(named.ledger.hosts[0].hostname, "MS01");
+  assert.equal(named.ledger.hosts[0].note, "was the label");
+  assert.equal(named.ledger.hosts[0].flagLocal, true);
+  assert.equal(named.ledger.hosts[0].localFlagText, "local-flag-value");
+  assert.equal(named.ledger.hosts[0].proofFlagText, "proof-flag-value");
+  assert.equal(hostTrackerLabel(named.ledger.hosts[0]), "MS01 · 10.10.10.10");
+  const round = parseLedger(JSON.parse(JSON.stringify(named.ledger)), NOW);
+  assert.deepEqual(round?.hosts[0], named.ledger.hosts[0]);
+  const noted = applyLedger(named.ledger, { action: "host", ip: "10.10.10.10", note: "privesc left" }, NOW);
+  assert.equal(noted.ledger.hosts[0].hostname, "MS01");
+  assert.equal(noted.ledger.hosts[0].localFlagText, "local-flag-value");
+  assert.equal(noted.ledger.hosts[0].proofFlagText, "proof-flag-value");
+  assert.equal(noted.ledger.hosts[0].note, "privesc left");
+  const same = applyLedger(named.ledger, { action: "host", ip: "10.10.10.10", hostname: "MS01" }, NOW);
+  assert.equal(same.ledger, named.ledger);
+  const cleared = applyLedger(named.ledger, { action: "host", ip: "10.10.10.10", hostname: "" }, NOW);
+  assert.equal(cleared.ledger.hosts[0].hostname, "");
+  assert.equal(cleared.ledger.hosts[0].localFlagText, "local-flag-value");
+});
+
+test("send to report is on the host row, next to the flag strings", () => {
+  const ui = readFileSync(new URL("../components/global-config.tsx", import.meta.url), "utf8");
+  assert.match(ui, /Send to report/);
+  assert.match(ui, /HOSTNAME/);
+  assert.match(ui, /localFlagText/);
+  assert.match(ui, /proofFlagText/);
+  assert.match(ui, /Existing write-up kept/);
+  const notes = readFileSync(new URL("../components/notes-panel.tsx", import.meta.url), "utf8");
+  assert.match(notes, /One note is one box/);
+  assert.match(notes, /TARGET BOX/);
+  assert.match(notes, /boxIp/);
 });
 
 test("the tracker stops at 16 hosts and rejects a leading zero", () => {
