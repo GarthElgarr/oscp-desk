@@ -2,21 +2,34 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Camera, Download, ExternalLink, FolderDown } from "lucide-react";
 import { ReportBackup } from "@/components/report-backup";
 import {
+  addShotMeta,
+  addStep,
   blankReport,
   hostLabel,
+  hostShotList,
   hostStarted,
   hostTemplate,
   loadReport,
+  moveStep,
+  phaseSteps,
   REPORT_STORE_KEY,
   moveHost,
   reachedLabel,
   reachedWarning,
+  removeShotMeta,
+  removeStep,
   reportFileBase,
   reportGaps,
   saveReport,
+  updateShotCaption,
+  withPhaseSteps,
   type Access,
   type ExamReport,
   type HostReport,
+  type PhaseKey,
+  type ShotMeta,
+  type ShotTarget,
+  type WalkStep,
 } from "@/lib/report-model";
 import { reportHtml } from "@/lib/report-html";
 import { reportMarkdown } from "@/lib/report-md";
@@ -38,7 +51,14 @@ import {
   shotDirPermission,
   writeShotFile,
 } from "@/lib/report-fs";
-import { deleteShot, fileToShot, loadShots, putShot, shotBytes, type StoredShot } from "@/lib/report-shots";
+import {
+  deleteShot,
+  fileToShot,
+  loadShots,
+  putShot,
+  shotBytes,
+  type StoredShot,
+} from "@/lib/report-shots";
 import {
   FOLDER_PICKER_FALLBACK,
   SCREENSHOT_CROP_CANCELLED,
@@ -52,6 +72,11 @@ import {
 
 const input = "w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-fg outline-none";
 const area = `${input} min-h-28 font-mono text-xs leading-relaxed`;
+const stepArea = `${input} min-h-20 font-mono text-xs leading-relaxed`;
+
+function reportShotIds(current: ExamReport): string[] {
+  return current.hosts.flatMap((host) => hostShotList(host).map((shot) => shot.id));
+}
 
 function download(filename: string, blob: Blob) {
   const url = URL.createObjectURL(blob);
@@ -84,19 +109,234 @@ function PackChecklist({ base }: { base: string }) {
   const pack = packCommands(base);
   const [copied, setCopied] = useState("");
   function copy(text: string, id: string) {
-    void navigator.clipboard.writeText(text).then(() => {
-      setCopied(id);
-      window.setTimeout(() => setCopied(""), 1200);
-    }).catch(() => undefined);
+    void navigator.clipboard
+      .writeText(text)
+      .then(() => {
+        setCopied(id);
+        window.setTimeout(() => setCopied(""), 1200);
+      })
+      .catch(() => undefined);
   }
   return (
     <div className="rounded-lg border border-border bg-bg px-3 py-3 text-sm">
       <p className="font-mono text-xs tracking-wide text-muted">UPLOAD CHECK</p>
-      <p className="mt-1 text-muted">{pack.note} File: {base}.pdf</p>
+      <p className="mt-1 text-muted">
+        {pack.note} File: {base}.pdf
+      </p>
       <p className="mt-2 break-all font-mono text-xs">{pack.seven}</p>
-      <button type="button" onClick={() => copy(pack.seven, "7z")} className="mt-1 underline">{copied === "7z" ? "Copied" : "Copy 7z"}</button>
+      <button type="button" onClick={() => copy(pack.seven, "7z")} className="mt-1 underline">
+        {copied === "7z" ? "Copied" : "Copy 7z"}
+      </button>
       <p className="mt-2 break-all font-mono text-xs">{pack.md5}</p>
-      <button type="button" onClick={() => copy(pack.md5, "md5")} className="mt-1 underline">{copied === "md5" ? "Copied" : "Copy md5"}</button>
+      <button type="button" onClick={() => copy(pack.md5, "md5")} className="mt-1 underline">
+        {copied === "md5" ? "Copied" : "Copy md5"}
+      </button>
+    </div>
+  );
+}
+
+function EvidenceActions({
+  capturing,
+  onFile,
+  onCapture,
+  onCaptureSave,
+}: {
+  capturing: boolean;
+  onFile: (file: File) => void;
+  onCapture: () => void;
+  onCaptureSave: () => void;
+}) {
+  const canCapture = screenCaptureAvailable();
+  const title = canCapture ? undefined : "Screen capture is not available in this browser";
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <label className="inline-flex min-h-11 w-fit items-center rounded-lg border border-border px-3 text-sm text-fg">
+        Add screenshot
+        <input
+          type="file"
+          accept="image/*"
+          className="sr-only"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (file) onFile(file);
+          }}
+        />
+      </label>
+      <button
+        type="button"
+        disabled={capturing || !canCapture}
+        title={title}
+        onClick={onCapture}
+        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm text-fg disabled:opacity-40"
+      >
+        <Camera className="size-4" aria-hidden="true" />
+        Screenshot
+      </button>
+      <button
+        type="button"
+        disabled={capturing || !canCapture}
+        title={title}
+        onClick={onCaptureSave}
+        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm text-fg disabled:opacity-40"
+      >
+        <FolderDown className="size-4" aria-hidden="true" />
+        Screenshot + save
+      </button>
+    </div>
+  );
+}
+
+function ShotCards({
+  list,
+  files,
+  shotsReady,
+  onCaption,
+  onRemove,
+}: {
+  list: ShotMeta[];
+  files: Map<string, StoredShot>;
+  shotsReady: boolean;
+  onCaption: (shotId: string, caption: string) => void;
+  onRemove: (shotId: string) => void;
+}) {
+  return (
+    <>
+      {list.map((shot) => {
+        const file = files.get(shot.id);
+        return (
+          <div key={shot.id} className="rounded-lg border border-border p-2">
+            {file && file.dataUrl.startsWith("data:image/jpeg;base64,") ? (
+              <img alt="" src={file.dataUrl} className="mb-2 max-h-48 max-w-full rounded" />
+            ) : (
+              <p className={"mb-2 text-sm " + (shotsReady ? "text-dead" : "text-muted")}>
+                {shotsReady ? "This image did not load." : "Opening screenshot."}
+              </p>
+            )}
+            <input
+              className={input}
+              value={shot.caption}
+              placeholder="local.txt as www-data, with id and the IP"
+              onChange={(event) => onCaption(shot.id, event.target.value)}
+            />
+            <button
+              type="button"
+              onClick={() => onRemove(shot.id)}
+              className="mt-2 inline-flex min-h-11 items-center text-sm text-muted"
+            >
+              Remove screenshot
+            </button>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+function PhaseWalk({
+  label,
+  hint,
+  intro,
+  steps,
+  capturing,
+  files,
+  shotsReady,
+  onIntro,
+  onAdd,
+  onText,
+  onMove,
+  onRemove,
+  onFile,
+  onCapture,
+  onCaption,
+  onRemoveShot,
+}: {
+  label: string;
+  hint: string;
+  intro: string;
+  steps: WalkStep[];
+  capturing: boolean;
+  files: Map<string, StoredShot>;
+  shotsReady: boolean;
+  onIntro: (value: string) => void;
+  onAdd: () => void;
+  onText: (stepId: string, text: string) => void;
+  onMove: (stepId: string, dir: -1 | 1) => void;
+  onRemove: (stepId: string) => void;
+  onFile: (stepId: string, file: File) => void;
+  onCapture: (stepId: string, save: boolean) => void;
+  onCaption: (shotId: string, caption: string) => void;
+  onRemoveShot: (shotId: string) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-2">
+      <Field label={label} hint={hint}>
+        <textarea
+          className={area}
+          value={intro}
+          onChange={(event) => onIntro(event.target.value)}
+        />
+      </Field>
+      {steps.map((step, index) => (
+        <div key={step.id} className="flex flex-col gap-2 rounded-lg border border-border p-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono text-xs tracking-wide text-muted">STEP {index + 1}</span>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => onMove(step.id, -1)}
+                disabled={moveStep(steps, step.id, -1) === steps}
+                className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40"
+              >
+                Up
+              </button>
+              <button
+                type="button"
+                onClick={() => onMove(step.id, 1)}
+                disabled={moveStep(steps, step.id, 1) === steps}
+                className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40"
+              >
+                Down
+              </button>
+              <button
+                type="button"
+                onClick={() => onRemove(step.id)}
+                className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted"
+              >
+                Remove step
+              </button>
+            </div>
+          </div>
+          <Field label="DESCRIPTION">
+            <textarea
+              className={stepArea}
+              value={step.text}
+              placeholder="What you ran, what came back, and which user you were."
+              onChange={(event) => onText(step.id, event.target.value)}
+            />
+          </Field>
+          <ShotCards
+            list={step.shots}
+            files={files}
+            shotsReady={shotsReady}
+            onCaption={onCaption}
+            onRemove={onRemoveShot}
+          />
+          <EvidenceActions
+            capturing={capturing}
+            onFile={(file) => onFile(step.id, file)}
+            onCapture={() => onCapture(step.id, false)}
+            onCaptureSave={() => onCapture(step.id, true)}
+          />
+        </div>
+      ))}
+      <button
+        type="button"
+        onClick={onAdd}
+        className="inline-flex min-h-11 w-fit items-center rounded-lg border border-border px-3 text-sm text-fg"
+      >
+        Add step
+      </button>
     </div>
   );
 }
@@ -124,7 +364,7 @@ export function ReportWriter() {
     const loaded = loadReport() ?? blankReport();
     setReport(loaded);
     setOpenId(loaded.hosts[0]?.id ?? "");
-    const ids = loaded.hosts.flatMap((host) => host.shots.map((shot) => shot.id));
+    const ids = reportShotIds(loaded);
     void loadShots(ids)
       .then(setShots)
       .catch(() => setError("Screenshots saved in this browser could not be opened."))
@@ -139,7 +379,7 @@ export function ReportWriter() {
       const next = loadReport();
       if (!next) return;
       setReport(next);
-      const ids = next.hosts.flatMap((host) => host.shots.map((shot) => shot.id));
+      const ids = reportShotIds(next);
       void loadShots(ids)
         .then((loaded) => setShots((current) => new Map([...current, ...loaded])))
         .catch(() => undefined);
@@ -153,7 +393,9 @@ export function ReportWriter() {
     try {
       saveReport(report);
     } catch {
-      setError("This browser could not save the report text. The last edit may be lost on refresh.");
+      setError(
+        "This browser could not save the report text. The last edit may be lost on refresh.",
+      );
     }
   }, [report]);
 
@@ -190,16 +432,65 @@ export function ReportWriter() {
 
   function patchHost(id: string, partial: Partial<HostReport>) {
     setReport((current) =>
-      current ? { ...current, hosts: current.hosts.map((host) => (host.id === id ? { ...host, ...partial } : host)) } : current,
+      current
+        ? {
+            ...current,
+            hosts: current.hosts.map((host) => (host.id === id ? { ...host, ...partial } : host)),
+          }
+        : current,
     );
   }
 
   function move(id: string, dir: -1 | 1) {
-    setReport((current) => (current ? { ...current, hosts: moveHost(current.hosts, id, dir) } : current));
+    setReport((current) =>
+      current ? { ...current, hosts: moveHost(current.hosts, id, dir) } : current,
+    );
+  }
+
+  function editSteps(hostId: string, phase: PhaseKey, next: (steps: WalkStep[]) => WalkStep[]) {
+    setReport((current) =>
+      current
+        ? {
+            ...current,
+            hosts: current.hosts.map((item) =>
+              item.id === hostId
+                ? withPhaseSteps(item, phase, next(phaseSteps(item, phase)))
+                : item,
+            ),
+          }
+        : current,
+    );
+  }
+
+  function dropStep(host: HostReport, phase: PhaseKey, stepId: string) {
+    const step = phaseSteps(host, phase).find((item) => item.id === stepId);
+    editSteps(host.id, phase, (steps) => removeStep(steps, stepId));
+    if (!step) return;
+    for (const shot of step.shots) {
+      setShots((current) => {
+        const next = new Map(current);
+        next.delete(shot.id);
+        return next;
+      });
+      void deleteShot(shot.id).catch(() => undefined);
+    }
+  }
+
+  function captionShot(hostId: string, shotId: string, caption: string) {
+    setReport((current) =>
+      current
+        ? {
+            ...current,
+            hosts: current.hosts.map((item) =>
+              item.id === hostId ? updateShotCaption(item, shotId, caption) : item,
+            ),
+          }
+        : current,
+    );
   }
 
   async function filesFor(current: ExamReport) {
-    const ids = current.hosts.flatMap((host) => host.shots.map((shot) => shot.id));
+    const ids = reportShotIds(current);
     let stored = new Map<string, StoredShot>();
     try {
       stored = await loadShots(ids);
@@ -219,7 +510,7 @@ export function ReportWriter() {
     return merged;
   }
 
-  async function addShot(hostId: string, file: File): Promise<boolean> {
+  async function addShot(hostId: string, target: ShotTarget, file: File): Promise<boolean> {
     setError("");
     setNotice("");
     try {
@@ -231,8 +522,8 @@ export function ReportWriter() {
         current
           ? {
               ...current,
-              hosts: current.hosts.map((host) =>
-                host.id === hostId ? { ...host, shots: [...host.shots, { id, caption: "" }] } : host,
+              hosts: current.hosts.map((item) =>
+                item.id === hostId ? addShotMeta(item, target, { id, caption: "" }) : item,
               ),
             }
           : current,
@@ -320,7 +611,7 @@ export function ReportWriter() {
     pending.resolve(choice);
   }
 
-  function shoot(host: HostReport, index: number, save: boolean) {
+  function shoot(host: HostReport, index: number, save: boolean, target: ShotTarget) {
     if (!report || capturing) return;
     setError("");
     setNotice("");
@@ -354,9 +645,13 @@ export function ReportWriter() {
           setError(SCREENSHOT_CROP_CANCELLED);
           return;
         }
-        const added = await addShot(host.id, file);
+        const added = await addShot(host.id, target, file);
         if (!added || !save) return;
-        const name = shotJpegName(reportFileBase(current), hostLabel(host, index), shotTimestamp(new Date()));
+        const name = shotJpegName(
+          reportFileBase(current),
+          hostLabel(host, index),
+          shotTimestamp(new Date()),
+        );
         if (mode !== "directory" || !dir) {
           download(name, file);
           setNotice(FOLDER_PICKER_FALLBACK);
@@ -383,8 +678,8 @@ export function ReportWriter() {
       current
         ? {
             ...current,
-            hosts: current.hosts.map((host) =>
-              host.id === hostId ? { ...host, shots: host.shots.filter((shot) => shot.id !== shotId) } : host,
+            hosts: current.hosts.map((item) =>
+              item.id === hostId ? removeShotMeta(item, shotId) : item,
             ),
           }
         : current,
@@ -399,10 +694,12 @@ export function ReportWriter() {
 
   async function removeHost(id: string) {
     const host = report?.hosts.find((item) => item.id === id);
-    setReport((current) => (current ? { ...current, hosts: current.hosts.filter((item) => item.id !== id) } : current));
+    setReport((current) =>
+      current ? { ...current, hosts: current.hosts.filter((item) => item.id !== id) } : current,
+    );
     setConfirmId(null);
     if (!host) return;
-    for (const shot of host.shots) {
+    for (const shot of hostShotList(host)) {
       setShots((current) => {
         const next = new Map(current);
         next.delete(shot.id);
@@ -418,7 +715,10 @@ export function ReportWriter() {
     setError("");
     try {
       const files = await filesFor(report);
-      download(`${reportFileBase(report)}.html`, new Blob([reportHtml(report, files)], { type: "text/html" }));
+      download(
+        `${reportFileBase(report)}.html`,
+        new Blob([reportHtml(report, files)], { type: "text/html" }),
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "The HTML could not be built.");
     } finally {
@@ -431,7 +731,10 @@ export function ReportWriter() {
     setBusy("md");
     setError("");
     try {
-      download(`${reportFileBase(report)}.md`, new Blob([reportMarkdown(report)], { type: "text/markdown" }));
+      download(
+        `${reportFileBase(report)}.md`,
+        new Blob([reportMarkdown(report)], { type: "text/markdown" }),
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : "The Markdown could not be built.");
     } finally {
@@ -446,7 +749,9 @@ export function ReportWriter() {
     try {
       const files = await filesFor(report);
       const images = new Map(
-        [...files.entries()].map(([id, shot]) => [id, { jpeg: shotBytes(shot), w: shot.w, h: shot.h }] as const),
+        [...files.entries()].map(
+          ([id, shot]) => [id, { jpeg: shotBytes(shot), w: shot.w, h: shot.h }] as const,
+        ),
       );
       const bytes = buildReportPdf(report, images);
       const copy = new Uint8Array(bytes);
@@ -461,37 +766,65 @@ export function ReportWriter() {
   if (!report) return null;
 
   return (
-    <article id="panel-report" className="min-w-0 scroll-mt-4 overflow-hidden rounded-lg border border-primary bg-surface">
+    <article
+      id="panel-report"
+      className="min-w-0 scroll-mt-4 overflow-hidden rounded-lg border border-primary bg-surface"
+    >
       <div className="border-b border-border px-4 py-3">
         <p className="font-mono text-xs text-primary">Report</p>
         <h2 className="text-lg font-semibold">OSCP exam report</h2>
         <p className="mt-1 text-sm text-muted">
-          Same shape OffSec grades: who you are, a short summary, then each host as enumeration, initial access, privilege escalation, and proof. The PDF is the file you submit. HTML is the same document. Saved in this browser. A flag still needs one screenshot with id or whoami, the IP, and the file. Reset desk does not clear this. Reset report, on this page, does.
+          Same shape OffSec grades: who you are, a short summary, then each host as enumeration,
+          initial access, privilege escalation, and proof. Under each of those, add a step, write
+          what you did, and put the screenshot under that description. The PDF is the file you
+          submit. HTML is the same document. Saved in this browser. A flag still needs one
+          screenshot with id or whoami, the IP, and the file. Reset desk does not clear this. Reset
+          report, on this page, does.
         </p>
       </div>
       <div className="flex flex-col gap-4 px-4 py-4">
         {gaps.length ? (
           <ul className="flex flex-col gap-1">
             {gaps.map((gap) => (
-              <li key={gap.text} className={"text-sm " + (gap.level === "miss" ? "text-dead" : "text-muted")}>
+              <li
+                key={gap.text}
+                className={"text-sm " + (gap.level === "miss" ? "text-dead" : "text-muted")}
+              >
                 {gap.level === "miss" ? "Missing. " : "Check. "}
                 {gap.text}
               </li>
             ))}
           </ul>
         ) : (
-          <p className="text-sm text-alive">The hosts you started have a write-up, the flags you claimed, and a screenshot.</p>
+          <p className="text-sm text-alive">
+            The hosts you started have a write-up, the flags you claimed, and a screenshot.
+          </p>
         )}
         <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => void exportPdf()} disabled={busy !== null} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-primary bg-raised px-3 text-sm text-fg disabled:opacity-40">
+          <button
+            type="button"
+            onClick={() => void exportPdf()}
+            disabled={busy !== null}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-primary bg-raised px-3 text-sm text-fg disabled:opacity-40"
+          >
             <Download className="size-4" aria-hidden="true" />
             {busy === "pdf" ? "Building PDF" : "Download PDF"}
           </button>
-          <button type="button" onClick={() => void exportHtml()} disabled={busy !== null} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm text-fg disabled:opacity-40">
+          <button
+            type="button"
+            onClick={() => void exportHtml()}
+            disabled={busy !== null}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm text-fg disabled:opacity-40"
+          >
             <Download className="size-4" aria-hidden="true" />
             {busy === "html" ? "Building HTML" : "Download HTML"}
           </button>
-          <button type="button" onClick={() => void exportMarkdown()} disabled={busy !== null} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm text-fg disabled:opacity-40">
+          <button
+            type="button"
+            onClick={() => void exportMarkdown()}
+            disabled={busy !== null}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm text-fg disabled:opacity-40"
+          >
             <Download className="size-4" aria-hidden="true" />
             {busy === "md" ? "Building Markdown" : "Download Markdown"}
           </button>
@@ -511,7 +844,7 @@ export function ReportWriter() {
                 setConfirmReset(true);
                 return;
               }
-              const ids = report.hosts.flatMap((host) => host.shots.map((shot) => shot.id));
+              const ids = reportShotIds(report);
               void Promise.all(ids.map((id) => deleteShot(id).catch(() => undefined))).then(() => {
                 const blank = blankReport();
                 setShots(new Map());
@@ -524,7 +857,12 @@ export function ReportWriter() {
           >
             {confirmReset ? "Confirm reset" : "Reset report"}
           </button>
-          <button type="button" aria-pressed={preview} onClick={() => setPreview((value) => !value)} className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted">
+          <button
+            type="button"
+            aria-pressed={preview}
+            onClick={() => setPreview((value) => !value)}
+            className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted"
+          >
             {preview ? "Hide preview" : "Preview"}
           </button>
         </div>
@@ -542,55 +880,145 @@ export function ReportWriter() {
           }}
         />
         <PackChecklist base={reportFileBase(report)} />
-        {preview ? <iframe title="Report preview" className="h-[70vh] w-full rounded-lg border border-border bg-white" srcDoc={html} /> : null}
+        {preview ? (
+          <iframe
+            title="Report preview"
+            className="h-[70vh] w-full rounded-lg border border-border bg-white"
+            srcDoc={html}
+          />
+        ) : null}
 
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="STUDENT NAME">
-            <input className={input} value={report.name} onChange={(event) => patch({ name: event.target.value })} />
+            <input
+              className={input}
+              value={report.name}
+              onChange={(event) => patch({ name: event.target.value })}
+            />
           </Field>
           <Field label="OSID" hint="OS-12345. The filename is built from this.">
-            <input className={input} value={report.osid} onChange={(event) => patch({ osid: event.target.value })} placeholder="OS-12345" />
+            <input
+              className={input}
+              value={report.osid}
+              onChange={(event) => patch({ osid: event.target.value })}
+              placeholder="OS-12345"
+            />
           </Field>
           <Field label="EMAIL">
-            <input className={input} value={report.email} onChange={(event) => patch({ email: event.target.value })} />
+            <input
+              className={input}
+              value={report.email}
+              onChange={(event) => patch({ email: event.target.value })}
+            />
           </Field>
           <Field label="EXAM DATE">
-            <input className={input} type="date" value={report.examDate} onChange={(event) => patch({ examDate: event.target.value })} />
+            <input
+              className={input}
+              type="date"
+              value={report.examDate}
+              onChange={(event) => patch({ examDate: event.target.value })}
+            />
           </Field>
           <Field label="REPORT DATE">
-            <input className={input} type="date" value={report.reportDate} onChange={(event) => patch({ reportDate: event.target.value })} />
+            <input
+              className={input}
+              type="date"
+              value={report.reportDate}
+              onChange={(event) => patch({ reportDate: event.target.value })}
+            />
           </Field>
         </div>
 
         <Field label="1. INTRODUCTION" hint="A few sentences. Do not explain what OSCP is.">
-          <textarea className={area} value={report.intro} onChange={(event) => patch({ intro: event.target.value })} />
+          <textarea
+            className={area}
+            value={report.intro}
+            onChange={(event) => patch({ intro: event.target.value })}
+          />
         </Field>
-        <Field label="2. HIGH-LEVEL SUMMARY" hint="What fell, in plain language. The host table is added for you.">
-          <textarea className={area} value={report.summary} onChange={(event) => patch({ summary: event.target.value })} placeholder="Three standalone hosts and one Active Directory set. The path that worked is in the sections below." />
+        <Field
+          label="2. HIGH-LEVEL SUMMARY"
+          hint="What fell, in plain language. The host table is added for you."
+        >
+          <textarea
+            className={area}
+            value={report.summary}
+            onChange={(event) => patch({ summary: event.target.value })}
+            placeholder="Three standalone hosts and one Active Directory set. The path that worked is in the sections below."
+          />
         </Field>
-        <Field label="3. RECOMMENDATIONS" hint="Optional overview. Each host can also carry its own fix.">
-          <textarea className={area} value={report.recommendations} onChange={(event) => patch({ recommendations: event.target.value })} />
+        <Field
+          label="3. RECOMMENDATIONS"
+          hint="Optional overview. Each host can also carry its own fix."
+        >
+          <textarea
+            className={area}
+            value={report.recommendations}
+            onChange={(event) => patch({ recommendations: event.target.value })}
+          />
         </Field>
-        <Field label="4. METHODOLOGIES" hint="How you looked, not a second copy of the exploit. Information gathering, the checks, and when you stopped.">
-          <textarea className={area} value={report.methodologies} onChange={(event) => patch({ methodologies: event.target.value })} />
+        <Field
+          label="4. METHODOLOGIES"
+          hint="How you looked, not a second copy of the exploit. Information gathering, the checks, and when you stopped."
+        >
+          <textarea
+            className={area}
+            value={report.methodologies}
+            onChange={(event) => patch({ methodologies: event.target.value })}
+          />
         </Field>
-        <Field label="RAW POINTS" hint="Your tally only. OffSec scales it. The export says the number is not the published score.">
-          <textarea className={area} value={report.rawPoints} onChange={(event) => patch({ rawPoints: event.target.value })} placeholder={"Standalone: 20\nActive Directory: 40\nRaw total: 60"} />
+        <Field
+          label="RAW POINTS"
+          hint="Your tally only. OffSec scales it. The export says the number is not the published score."
+        >
+          <textarea
+            className={area}
+            value={report.rawPoints}
+            onChange={(event) => patch({ rawPoints: event.target.value })}
+            placeholder={"Standalone: 20\nActive Directory: 40\nRaw total: 60"}
+          />
         </Field>
-        <Field label="APPENDIX, OTHER CODE" hint="PoC that is not already pasted on a host. Each host's exploit code is copied into the appendix for you.">
-          <textarea className={area} value={report.pocAppendix} onChange={(event) => patch({ pocAppendix: event.target.value })} />
+        <Field
+          label="APPENDIX, OTHER CODE"
+          hint="PoC that is not already pasted on a host. Each host's exploit code is copied into the appendix for you."
+        >
+          <textarea
+            className={area}
+            value={report.pocAppendix}
+            onChange={(event) => patch({ pocAppendix: event.target.value })}
+          />
         </Field>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="DOMAIN" hint="AD set only. Leave blank on a single practice box.">
-            <input className={input} value={report.domain} onChange={(event) => patch({ domain: event.target.value })} placeholder="exam.local" />
+            <input
+              className={input}
+              value={report.domain}
+              onChange={(event) => patch({ domain: event.target.value })}
+              placeholder="exam.local"
+            />
           </Field>
-          <Field label="STARTING CREDENTIAL" hint="The user the exam panel gave you. Not a password list.">
-            <input className={input} value={report.adUser} onChange={(event) => patch({ adUser: event.target.value })} placeholder="exam.local\examuser" />
+          <Field
+            label="STARTING CREDENTIAL"
+            hint="The user the exam panel gave you. Not a password list."
+          >
+            <input
+              className={input}
+              value={report.adUser}
+              onChange={(event) => patch({ adUser: event.target.value })}
+              placeholder="exam.local\examuser"
+            />
           </Field>
         </div>
-        <Field label="AD CHAIN" hint="How you moved, in order. The host sections below are the detail.">
-          <textarea className={area} value={report.adNarrative} onChange={(event) => patch({ adNarrative: event.target.value })} />
+        <Field
+          label="AD CHAIN"
+          hint="How you moved, in order. The host sections below are the detail."
+        >
+          <textarea
+            className={area}
+            value={report.adNarrative}
+            onChange={(event) => patch({ adNarrative: event.target.value })}
+          />
         </Field>
 
         <div className="flex flex-wrap gap-2">
@@ -598,7 +1026,11 @@ export function ReportWriter() {
             type="button"
             onClick={() => {
               const id = crypto.randomUUID();
-              setReport((current) => (current ? { ...current, hosts: [...current.hosts, hostTemplate("standalone", id)] } : current));
+              setReport((current) =>
+                current
+                  ? { ...current, hosts: [...current.hosts, hostTemplate("standalone", id)] }
+                  : current,
+              );
               setOpenId(id);
             }}
             className="inline-flex min-h-11 items-center rounded-lg border border-primary bg-raised px-3 text-sm text-fg"
@@ -609,7 +1041,11 @@ export function ReportWriter() {
             type="button"
             onClick={() => {
               const id = crypto.randomUUID();
-              setReport((current) => (current ? { ...current, hosts: [...current.hosts, hostTemplate("ad", id)] } : current));
+              setReport((current) =>
+                current
+                  ? { ...current, hosts: [...current.hosts, hostTemplate("ad", id)] }
+                  : current,
+              );
               setOpenId(id);
             }}
             className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-fg"
@@ -627,169 +1063,364 @@ export function ReportWriter() {
                 {kind === "ad" ? "ACTIVE DIRECTORY HOSTS" : "STANDALONE HOSTS"}
               </p>
               {group.map((host) => {
-          const index = group.indexOf(host);
-          const open = openId === host.id;
-          return (
-            <div key={host.id} className="rounded-lg border border-border bg-bg">
-              <button type="button" onClick={() => setOpenId(open ? "" : host.id)} className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left">
-                <span className="min-w-0">
-                  <span className="font-mono text-xs text-primary">{host.kind === "ad" ? "AD" : "STANDALONE"}</span>
-                  <span className="mt-0.5 block truncate text-sm font-semibold">{hostLabel(host, index)}</span>
-                </span>
-                <span className="shrink-0 text-xs text-muted">{hostStarted(host) ? reachedLabel(host) : "empty"}</span>
-              </button>
-              {open ? (
-                <div className="flex flex-col gap-3 border-t border-border px-3 py-3">
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="HOSTNAME">
-                      <input className={input} value={host.hostname} onChange={(event) => patchHost(host.id, { hostname: event.target.value })} />
-                    </Field>
-                    <Field label="IP">
-                      <input className={input} value={host.ip} onChange={(event) => patchHost(host.id, { ip: event.target.value })} />
-                    </Field>
-                    <Field label="OS">
-                      <input className={input} value={host.os} onChange={(event) => patchHost(host.id, { os: event.target.value })} placeholder="Linux or Windows" />
-                    </Field>
-                    <Field label="REACHED">
-                      <select className={input} value={host.access} onChange={(event) => patchHost(host.id, { access: event.target.value as Access, accessSet: true })}>
-                        <option value="none">Not compromised</option>
-                        <option value="local">local.txt only</option>
-                        <option value="full">local.txt and proof.txt</option>
-                      </select>
-                      {reachedWarning(host) ? <span className="text-sm text-fg">{reachedWarning(host)}</span> : null}
-                    </Field>
-                    <Field label="LOCAL.TXT">
-                      <input className={input} value={host.localFlag} onChange={(event) => patchHost(host.id, { localFlag: event.target.value })} />
-                    </Field>
-                    <Field label="PROOF.TXT">
-                      <input className={input} value={host.proofFlag} onChange={(event) => patchHost(host.id, { proofFlag: event.target.value })} />
-                    </Field>
-                  </div>
-                  <Field label="SERVICE ENUMERATION" hint="The scan you ran and the ports that mattered. Not every filtered port.">
-                    <textarea className={area} value={host.enumeration} onChange={(event) => patchHost(host.id, { enumeration: event.target.value })} />
-                  </Field>
-                  <Field label="INITIAL ACCESS" hint="What was vulnerable, the exact command, and the user you landed as.">
-                    <textarea className={area} value={host.foothold} onChange={(event) => patchHost(host.id, { foothold: event.target.value })} />
-                  </Field>
-                  <Field label="PRIVILEGE ESCALATION" hint="The check that was alive, the command, and the privileged user. If you stopped at local.txt, say that.">
-                    <textarea className={area} value={host.privesc} onChange={(event) => patchHost(host.id, { privesc: event.target.value })} />
-                  </Field>
-                  <Field label="FIX" hint="The one change that would have stopped this step.">
-                    <textarea className={area} value={host.fix} onChange={(event) => patchHost(host.id, { fix: event.target.value })} />
-                  </Field>
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="VULNERABILITY NAME">
-                      <input className={input} value={host.vulnName} onChange={(event) => patchHost(host.id, { vulnName: event.target.value })} />
-                    </Field>
-                    <Field label="SEVERITY" hint="A word is enough. Critical, high, medium, low.">
-                      <input className={input} value={host.severity} onChange={(event) => patchHost(host.id, { severity: event.target.value })} />
-                    </Field>
-                  </div>
-                  <Field label="VULNERABILITY EXPLANATION" hint="What was wrong, in one short paragraph. The command stays in initial access.">
-                    <textarea className={area} value={host.vulnExplanation} onChange={(event) => patchHost(host.id, { vulnExplanation: event.target.value })} />
-                  </Field>
-                  <Field label="ORIGINAL EXPLOIT URL" hint="Where the public code came from. Leave blank if you wrote it.">
-                    <input className={input} value={host.exploitUrl} onChange={(event) => patchHost(host.id, { exploitUrl: event.target.value })} />
-                  </Field>
-                  <Field label="MODIFIED EXPLOIT" hint="The code you actually ran.">
-                    <textarea className={area} value={host.exploitCode} onChange={(event) => patchHost(host.id, { exploitCode: event.target.value })} />
-                  </Field>
-                  <Field label="WHAT CHANGED, AND WHY">
-                    <textarea className={area} value={host.exploitChanges} onChange={(event) => patchHost(host.id, { exploitChanges: event.target.value })} />
-                  </Field>
-                  <div className="flex flex-col gap-2">
-                    <span className="font-mono text-xs tracking-wide text-muted">SCREENSHOTS</span>
-                    <p className="text-xs text-muted">One frame per flag: the command, id or whoami, the IP, and the flag. Do not crop the prompt. After you share a screen or window, drag a rectangle to trim desktop chrome and other windows from that frame. Screenshot + save also writes that JPEG into a folder you choose.</p>
-                    {!screenCaptureAvailable() ? (
-                      <p className="text-xs text-muted">Screen capture is not available in this browser. Use Add screenshot to upload an image instead.</p>
-                    ) : null}
-                    {host.shots.map((shot) => {
-                      const file = shots.get(shot.id);
-                      return (
-                        <div key={shot.id} className="rounded-lg border border-border p-2">
-                          {file && file.dataUrl.startsWith("data:image/jpeg;base64,") ? (
-                            <img alt="" src={file.dataUrl} className="mb-2 max-h-48 max-w-full rounded" />
-                          ) : (
-                            <p className={"mb-2 text-sm " + (shotsReady ? "text-dead" : "text-muted")}>
-                              {shotsReady ? "This image did not load." : "Opening screenshot."}
+                const index = group.indexOf(host);
+                const open = openId === host.id;
+                return (
+                  <div key={host.id} className="rounded-lg border border-border bg-bg">
+                    <button
+                      type="button"
+                      onClick={() => setOpenId(open ? "" : host.id)}
+                      className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left"
+                    >
+                      <span className="min-w-0">
+                        <span className="font-mono text-xs text-primary">
+                          {host.kind === "ad" ? "AD" : "STANDALONE"}
+                        </span>
+                        <span className="mt-0.5 block truncate text-sm font-semibold">
+                          {hostLabel(host, index)}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-xs text-muted">
+                        {hostStarted(host) ? reachedLabel(host) : "empty"}
+                      </span>
+                    </button>
+                    {open ? (
+                      <div className="flex flex-col gap-3 border-t border-border px-3 py-3">
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <Field label="HOSTNAME">
+                            <input
+                              className={input}
+                              value={host.hostname}
+                              onChange={(event) =>
+                                patchHost(host.id, { hostname: event.target.value })
+                              }
+                            />
+                          </Field>
+                          <Field label="IP">
+                            <input
+                              className={input}
+                              value={host.ip}
+                              onChange={(event) => patchHost(host.id, { ip: event.target.value })}
+                            />
+                          </Field>
+                          <Field label="OS">
+                            <input
+                              className={input}
+                              value={host.os}
+                              onChange={(event) => patchHost(host.id, { os: event.target.value })}
+                              placeholder="Linux or Windows"
+                            />
+                          </Field>
+                          <Field label="REACHED">
+                            <select
+                              className={input}
+                              value={host.access}
+                              onChange={(event) =>
+                                patchHost(host.id, {
+                                  access: event.target.value as Access,
+                                  accessSet: true,
+                                })
+                              }
+                            >
+                              <option value="none">Not compromised</option>
+                              <option value="local">local.txt only</option>
+                              <option value="full">local.txt and proof.txt</option>
+                            </select>
+                            {reachedWarning(host) ? (
+                              <span className="text-sm text-fg">{reachedWarning(host)}</span>
+                            ) : null}
+                          </Field>
+                          <Field label="LOCAL.TXT">
+                            <input
+                              className={input}
+                              value={host.localFlag}
+                              onChange={(event) =>
+                                patchHost(host.id, { localFlag: event.target.value })
+                              }
+                            />
+                          </Field>
+                          <Field label="PROOF.TXT">
+                            <input
+                              className={input}
+                              value={host.proofFlag}
+                              onChange={(event) =>
+                                patchHost(host.id, { proofFlag: event.target.value })
+                              }
+                            />
+                          </Field>
+                        </div>
+                        <div className="flex flex-col gap-2">
+                          <p className="text-xs text-muted">
+                            Add a step for each action. The description comes first, then the
+                            screenshot under it.
+                          </p>
+                          <p className="text-xs text-muted">
+                            One frame per flag: the command, id or whoami, the IP, and the flag. Do
+                            not crop the prompt. After you share a screen or window, drag a
+                            rectangle to trim desktop chrome and other windows from that frame.
+                            Screenshot + save also writes that JPEG into a folder you choose.
+                          </p>
+                          {!screenCaptureAvailable() ? (
+                            <p className="text-xs text-muted">
+                              Screen capture is not available in this browser. Use Add screenshot to
+                              upload an image instead.
                             </p>
-                          )}
-                          <input
-                            className={input}
-                            value={shot.caption}
-                            placeholder="local.txt as www-data, with id and the IP"
+                          ) : null}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={changeFolder}
+                              className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm text-muted"
+                            >
+                              Change folder
+                            </button>
+                            {shotDirName ? (
+                              <span className="text-xs text-muted">Folder: {shotDirName}</span>
+                            ) : null}
+                          </div>
+                        </div>
+                        <PhaseWalk
+                          label="SERVICE ENUMERATION"
+                          hint="Optional summary. The scan you ran and the ports that mattered, or leave this blank and put each command in a step."
+                          intro={host.enumeration}
+                          steps={host.enumerationSteps}
+                          capturing={capturing}
+                          files={shots}
+                          shotsReady={shotsReady}
+                          onIntro={(value) => patchHost(host.id, { enumeration: value })}
+                          onAdd={() =>
+                            editSteps(host.id, "enumeration", (steps) =>
+                              addStep(steps, crypto.randomUUID()),
+                            )
+                          }
+                          onText={(stepId, text) =>
+                            editSteps(host.id, "enumeration", (steps) =>
+                              steps.map((step) => (step.id === stepId ? { ...step, text } : step)),
+                            )
+                          }
+                          onMove={(stepId, dir) =>
+                            editSteps(host.id, "enumeration", (steps) =>
+                              moveStep(steps, stepId, dir),
+                            )
+                          }
+                          onRemove={(stepId) => dropStep(host, "enumeration", stepId)}
+                          onFile={(stepId, file) =>
+                            void addShot(
+                              host.id,
+                              { where: "step", phase: "enumeration", stepId },
+                              file,
+                            )
+                          }
+                          onCapture={(stepId, save) =>
+                            shoot(host, index, save, {
+                              where: "step",
+                              phase: "enumeration",
+                              stepId,
+                            })
+                          }
+                          onCaption={(shotId, caption) => captionShot(host.id, shotId, caption)}
+                          onRemoveShot={(shotId) => void removeShot(host.id, shotId)}
+                        />
+                        <PhaseWalk
+                          label="INITIAL ACCESS"
+                          hint="Optional summary. What was vulnerable and the user you landed as. Put each command in a step with its screenshot."
+                          intro={host.foothold}
+                          steps={host.footholdSteps}
+                          capturing={capturing}
+                          files={shots}
+                          shotsReady={shotsReady}
+                          onIntro={(value) => patchHost(host.id, { foothold: value })}
+                          onAdd={() =>
+                            editSteps(host.id, "foothold", (steps) =>
+                              addStep(steps, crypto.randomUUID()),
+                            )
+                          }
+                          onText={(stepId, text) =>
+                            editSteps(host.id, "foothold", (steps) =>
+                              steps.map((step) => (step.id === stepId ? { ...step, text } : step)),
+                            )
+                          }
+                          onMove={(stepId, dir) =>
+                            editSteps(host.id, "foothold", (steps) => moveStep(steps, stepId, dir))
+                          }
+                          onRemove={(stepId) => dropStep(host, "foothold", stepId)}
+                          onFile={(stepId, file) =>
+                            void addShot(
+                              host.id,
+                              { where: "step", phase: "foothold", stepId },
+                              file,
+                            )
+                          }
+                          onCapture={(stepId, save) =>
+                            shoot(host, index, save, { where: "step", phase: "foothold", stepId })
+                          }
+                          onCaption={(shotId, caption) => captionShot(host.id, shotId, caption)}
+                          onRemoveShot={(shotId) => void removeShot(host.id, shotId)}
+                        />
+                        <PhaseWalk
+                          label="PRIVILEGE ESCALATION"
+                          hint="Optional summary. The check that was alive and the privileged user. If you stopped at local.txt, say that. Put each command in a step."
+                          intro={host.privesc}
+                          steps={host.privescSteps}
+                          capturing={capturing}
+                          files={shots}
+                          shotsReady={shotsReady}
+                          onIntro={(value) => patchHost(host.id, { privesc: value })}
+                          onAdd={() =>
+                            editSteps(host.id, "privesc", (steps) =>
+                              addStep(steps, crypto.randomUUID()),
+                            )
+                          }
+                          onText={(stepId, text) =>
+                            editSteps(host.id, "privesc", (steps) =>
+                              steps.map((step) => (step.id === stepId ? { ...step, text } : step)),
+                            )
+                          }
+                          onMove={(stepId, dir) =>
+                            editSteps(host.id, "privesc", (steps) => moveStep(steps, stepId, dir))
+                          }
+                          onRemove={(stepId) => dropStep(host, "privesc", stepId)}
+                          onFile={(stepId, file) =>
+                            void addShot(host.id, { where: "step", phase: "privesc", stepId }, file)
+                          }
+                          onCapture={(stepId, save) =>
+                            shoot(host, index, save, { where: "step", phase: "privesc", stepId })
+                          }
+                          onCaption={(shotId, caption) => captionShot(host.id, shotId, caption)}
+                          onRemoveShot={(shotId) => void removeShot(host.id, shotId)}
+                        />
+                        <Field label="FIX" hint="The one change that would have stopped this step.">
+                          <textarea
+                            className={area}
+                            value={host.fix}
+                            onChange={(event) => patchHost(host.id, { fix: event.target.value })}
+                          />
+                        </Field>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <Field label="VULNERABILITY NAME">
+                            <input
+                              className={input}
+                              value={host.vulnName}
+                              onChange={(event) =>
+                                patchHost(host.id, { vulnName: event.target.value })
+                              }
+                            />
+                          </Field>
+                          <Field
+                            label="SEVERITY"
+                            hint="A word is enough. Critical, high, medium, low."
+                          >
+                            <input
+                              className={input}
+                              value={host.severity}
+                              onChange={(event) =>
+                                patchHost(host.id, { severity: event.target.value })
+                              }
+                            />
+                          </Field>
+                        </div>
+                        <Field
+                          label="VULNERABILITY EXPLANATION"
+                          hint="What was wrong, in one short paragraph. The command stays in initial access."
+                        >
+                          <textarea
+                            className={area}
+                            value={host.vulnExplanation}
                             onChange={(event) =>
-                              patchHost(host.id, {
-                                shots: host.shots.map((item) => (item.id === shot.id ? { ...item, caption: event.target.value } : item)),
-                              })
+                              patchHost(host.id, { vulnExplanation: event.target.value })
                             }
                           />
-                          <button type="button" onClick={() => void removeShot(host.id, shot.id)} className="mt-2 inline-flex min-h-11 items-center text-sm text-muted">
-                            Remove screenshot
-                          </button>
+                        </Field>
+                        <Field
+                          label="ORIGINAL EXPLOIT URL"
+                          hint="Where the public code came from. Leave blank if you wrote it."
+                        >
+                          <input
+                            className={input}
+                            value={host.exploitUrl}
+                            onChange={(event) =>
+                              patchHost(host.id, { exploitUrl: event.target.value })
+                            }
+                          />
+                        </Field>
+                        <Field label="MODIFIED EXPLOIT" hint="The code you actually ran.">
+                          <textarea
+                            className={area}
+                            value={host.exploitCode}
+                            onChange={(event) =>
+                              patchHost(host.id, { exploitCode: event.target.value })
+                            }
+                          />
+                        </Field>
+                        <Field label="WHAT CHANGED, AND WHY">
+                          <textarea
+                            className={area}
+                            value={host.exploitChanges}
+                            onChange={(event) =>
+                              patchHost(host.id, { exploitChanges: event.target.value })
+                            }
+                          />
+                        </Field>
+                        <div className="flex flex-col gap-2">
+                          <span className="font-mono text-xs tracking-wide text-muted">
+                            PROOF AND OTHER EVIDENCE
+                          </span>
+                          <p className="text-xs text-muted">
+                            Screenshots that are not under a step. A flag frame still needs the
+                            command, id or whoami, the IP, and the flag.
+                          </p>
+                          <ShotCards
+                            list={host.shots}
+                            files={shots}
+                            shotsReady={shotsReady}
+                            onCaption={(shotId, caption) => captionShot(host.id, shotId, caption)}
+                            onRemove={(shotId) => void removeShot(host.id, shotId)}
+                          />
+                          <EvidenceActions
+                            capturing={capturing}
+                            onFile={(file) => void addShot(host.id, { where: "host" }, file)}
+                            onCapture={() => shoot(host, index, false, { where: "host" })}
+                            onCaptureSave={() => shoot(host, index, true, { where: "host" })}
+                          />
                         </div>
-                      );
-                    })}
-                    <div className="flex flex-wrap items-center gap-2">
-                      <label className="inline-flex min-h-11 w-fit items-center rounded-lg border border-border px-3 text-sm text-fg">
-                        Add screenshot
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="sr-only"
-                          onChange={(event) => {
-                            const file = event.target.files?.[0];
-                            event.target.value = "";
-                            if (file) void addShot(host.id, file);
-                          }}
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        disabled={capturing || !screenCaptureAvailable()}
-                        title={!screenCaptureAvailable() ? "Screen capture is not available in this browser" : undefined}
-                        onClick={() => shoot(host, index, false)}
-                        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm text-fg disabled:opacity-40"
-                      >
-                        <Camera className="size-4" aria-hidden="true" />
-                        Screenshot
-                      </button>
-                      <button
-                        type="button"
-                        disabled={capturing || !screenCaptureAvailable()}
-                        title={!screenCaptureAvailable() ? "Screen capture is not available in this browser" : undefined}
-                        onClick={() => shoot(host, index, true)}
-                        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm text-fg disabled:opacity-40"
-                      >
-                        <FolderDown className="size-4" aria-hidden="true" />
-                        Screenshot + save
-                      </button>
-                      <button
-                        type="button"
-                        onClick={changeFolder}
-                        className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border px-3 text-sm text-muted"
-                      >
-                        Change folder
-                      </button>
-                      {shotDirName ? <span className="text-xs text-muted">Folder: {shotDirName}</span> : null}
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={() => move(host.id, -1)} disabled={moveHost(report.hosts, host.id, -1) === report.hosts} className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40">Up</button>
-                    <button type="button" onClick={() => move(host.id, 1)} disabled={moveHost(report.hosts, host.id, 1) === report.hosts} className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40">Down</button>
-                    <button type="button" onClick={() => setConfirmId(confirmId === host.id ? null : host.id)} className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted">
-                      {confirmId === host.id ? "Cancel" : "Remove host"}
-                    </button>
-                    {confirmId === host.id ? (
-                      <button type="button" onClick={() => void removeHost(host.id)} className="inline-flex min-h-11 items-center rounded-lg border border-dead px-3 text-sm text-dead">
-                        Confirm remove
-                      </button>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => move(host.id, -1)}
+                            disabled={moveHost(report.hosts, host.id, -1) === report.hosts}
+                            className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40"
+                          >
+                            Up
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => move(host.id, 1)}
+                            disabled={moveHost(report.hosts, host.id, 1) === report.hosts}
+                            className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40"
+                          >
+                            Down
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmId(confirmId === host.id ? null : host.id)}
+                            className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted"
+                          >
+                            {confirmId === host.id ? "Cancel" : "Remove host"}
+                          </button>
+                          {confirmId === host.id ? (
+                            <button
+                              type="button"
+                              onClick={() => void removeHost(host.id)}
+                              className="inline-flex min-h-11 items-center rounded-lg border border-dead px-3 text-sm text-dead"
+                            >
+                              Confirm remove
+                            </button>
+                          ) : null}
+                        </div>
+                      </div>
                     ) : null}
                   </div>
-                </div>
-              ) : null}
-            </div>
-          );
+                );
               })}
             </div>
           );

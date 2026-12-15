@@ -254,6 +254,52 @@ test("a backup round-trips the report and its screenshots", () => {
   assert.equal(parseBackup(raw.slice(0, 20)), null);
 });
 
+test("a backup round-trips steps, and an older backup without steps still loads", () => {
+  const { report, shots } = sample();
+  report.hosts[0].enumeration = "Ports that mattered.";
+  report.hosts[0].enumerationSteps = [
+    { id: "step-1", text: "Ran the scan.", shots: [{ id: "shot-step", caption: "nmap output" }] },
+    { id: "step-2", text: "Checked the banner.", shots: [] },
+  ];
+  const withSteps = new Map(shots);
+  withSteps.set("shot-step", { dataUrl: JPEG, w: 800, h: 600 });
+  const key = backupContentKey(report, withSteps);
+  const raw = serialiseBackup(report, withSteps, 5, WHEN);
+  const parsed = parseBackup(raw);
+  assert.ok(parsed);
+  assert.equal(parsed.report.hosts[0].enumeration, "Ports that mattered.");
+  assert.equal(parsed.report.hosts[0].enumerationSteps[0].text, "Ran the scan.");
+  assert.equal(parsed.report.hosts[0].enumerationSteps[0].shots[0].caption, "nmap output");
+  assert.equal(parsed.report.hosts[0].enumerationSteps[1].text, "Checked the banner.");
+  assert.equal(parsed.report.hosts[0].shots[0].caption, "local.txt as www-data");
+  assert.deepEqual(parsed.shots["shot-step"], { dataUrl: JPEG, w: 800, h: 600 });
+  assert.deepEqual(parsed.shots["shot-1"], { dataUrl: JPEG, w: 640, h: 480 });
+  assert.equal(backupContentKey(parsed.report, parsed.shots), key);
+
+  report.hosts[0].enumerationSteps[0].text = "Ran a different scan.";
+  assert.equal(backupUnchanged(key, report, withSteps), false);
+
+  const old = JSON.parse(raw) as {
+    report: { hosts: Array<Record<string, unknown>> };
+    shots: Record<string, unknown>;
+  };
+  for (const host of old.report.hosts) {
+    delete host.enumerationSteps;
+    delete host.footholdSteps;
+    delete host.privescSteps;
+  }
+  delete old.shots["shot-step"];
+  const restored = parseBackup(JSON.stringify(old));
+  assert.ok(restored);
+  assert.equal(restored.report.hosts[0].enumeration, "Ports that mattered.");
+  assert.equal(restored.report.hosts[0].shots[0].caption, "local.txt as www-data");
+  assert.deepEqual(restored.report.hosts[0].enumerationSteps, []);
+  assert.deepEqual(restored.report.hosts[0].footholdSteps, []);
+  assert.deepEqual(restored.report.hosts[0].privescSteps, []);
+  assert.ok(restored.shots["shot-1"]);
+  assert.equal(restored.shots["shot-step"], undefined);
+});
+
 test("the status line names the last version, when it was written, and the next auto-save", () => {
   assert.equal(formatBackupWhen("2026-12-15T07:08:00.123Z"), "15 Dec 2026, 07:08 UTC");
   assert.equal(

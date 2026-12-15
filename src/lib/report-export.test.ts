@@ -3,7 +3,14 @@ import test from "node:test";
 import { buildReportPdf } from "./report-pdf.ts";
 import { reportHtml } from "./report-html.ts";
 import { reportMarkdown } from "./report-md.ts";
-import { blankReport, hostTitle, normaliseOsid, reachedWarning, reportFileBase, reportGaps } from "./report-model.ts";
+import {
+  blankReport,
+  hostTitle,
+  normaliseOsid,
+  reachedWarning,
+  reportFileBase,
+  reportGaps,
+} from "./report-model.ts";
 
 test("the filename and the header use the same OSID", () => {
   const report = blankReport();
@@ -71,15 +78,29 @@ test("the scoring note follows the exam date", () => {
   assert.equal(reportMarkdown(nov).includes("400 out of 500"), false);
   const day = blankReport();
   day.examDate = "2026-12-01";
-  for (const body of [reportMarkdown(day), reportHtml(day, new Map()), Buffer.from(buildReportPdf(day, new Map())).toString("latin1")]) {
+  for (const body of [
+    reportMarkdown(day),
+    reportHtml(day, new Map()),
+    Buffer.from(buildReportPdf(day, new Map())).toString("latin1"),
+  ]) {
     assert.match(body, /70 raw points/);
     assert.match(body, /400 out of 500/);
     assert.match(body, /08:00 GMT/);
   }
-  assert.ok(reportGaps(day).some((gap) => gap.text === "Exam date is 1 Dec 2026. Confirm whether the sitting started before 08:00 GMT."));
+  assert.ok(
+    reportGaps(day).some(
+      (gap) =>
+        gap.text ===
+        "Exam date is 1 Dec 2026. Confirm whether the sitting started before 08:00 GMT.",
+    ),
+  );
   const dec2 = blankReport();
   dec2.examDate = "2026-12-02";
-  for (const body of [reportMarkdown(dec2), reportHtml(dec2, new Map()), Buffer.from(buildReportPdf(dec2, new Map())).toString("latin1")]) {
+  for (const body of [
+    reportMarkdown(dec2),
+    reportHtml(dec2, new Map()),
+    Buffer.from(buildReportPdf(dec2, new Map())).toString("latin1"),
+  ]) {
     assert.match(body, /400 out of 500/);
     assert.equal(body.includes("70 raw points"), false);
   }
@@ -92,7 +113,11 @@ test("filled proofs are not exported as not compromised unless REACHED was chose
   host.localFlag = "localflag";
   host.proofFlag = "proofflag";
   assert.ok(reachedWarning(host));
-  assert.ok(reportGaps(report).some((gap) => gap.text.includes("The export uses the filled proofs until you set REACHED.")));
+  assert.ok(
+    reportGaps(report).some((gap) =>
+      gap.text.includes("The export uses the filled proofs until you set REACHED."),
+    ),
+  );
   assert.equal(reachedWarning(host)?.includes("will not say not compromised"), false);
   const md = reportMarkdown(report);
   assert.match(md, /Reached: local\.txt and proof\.txt\./);
@@ -115,20 +140,158 @@ test("filled proofs count as reached when privilege escalation is still empty", 
   host.localFlag = "localflag";
   host.proofFlag = "proofflag";
   const gaps = reportGaps(report).map((gap) => gap.text);
-  assert.ok(gaps.some((text) => text.includes("proof.txt is claimed, but privilege escalation is empty")));
+  assert.ok(
+    gaps.some((text) => text.includes("proof.txt is claimed, but privilege escalation is empty")),
+  );
   assert.ok(gaps.some((text) => text.includes("no screenshot")));
-  for (const body of [reportMarkdown(report), reportHtml(report, new Map()), Buffer.from(buildReportPdf(report, new Map())).toString("latin1")]) {
+  for (const body of [
+    reportMarkdown(report),
+    reportHtml(report, new Map()),
+    Buffer.from(buildReportPdf(report, new Map())).toString("latin1"),
+  ]) {
     assert.equal(body.includes("Privilege escalation was not reached."), false);
   }
   host.accessSet = true;
   host.access = "none";
   assert.match(reportMarkdown(report), /Privilege escalation was not reached\./);
   assert.match(reportHtml(report, new Map()), /Privilege escalation was not reached\./);
-  assert.match(Buffer.from(buildReportPdf(report, new Map())).toString("latin1"), /Privilege escalation was not reached\./);
+  assert.match(
+    Buffer.from(buildReportPdf(report, new Map())).toString("latin1"),
+    /Privilege escalation was not reached\./,
+  );
   assert.equal(
     reportGaps(report).some((gap) => gap.text.includes("proof.txt is claimed")),
     false,
   );
+});
+
+test("a step description is exported before its screenshots", () => {
+  const report = blankReport();
+  const host = report.hosts[0];
+  host.ip = "10.10.10.8";
+  host.hostname = "WEB";
+  host.access = "local";
+  host.accessSet = true;
+  host.enumeration = "ENUM-INTRO-TOKEN";
+  host.enumerationSteps = [
+    {
+      id: "s1",
+      text: "STEP-SCAN-TEXT",
+      shots: [
+        { id: "shot-scan", caption: "cap-scan-output" },
+        { id: "shot-scan-2", caption: "cap-scan-extra" },
+      ],
+    },
+    { id: "blank", text: "   ", shots: [] },
+    {
+      id: "s2",
+      text: "STEP-VERSION-TEXT",
+      shots: [{ id: "shot-version", caption: "cap-version-banner" }],
+    },
+  ];
+  host.footholdSteps = [
+    {
+      id: "s3",
+      text: "STEP-SHELL-TEXT",
+      shots: [{ id: "shot-shell", caption: "cap-shell-frame" }],
+    },
+  ];
+  host.shots = [{ id: "shot-flag", caption: "cap-flag-proof" }];
+  const files = new Map(
+    ["shot-scan", "shot-scan-2", "shot-version", "shot-shell", "shot-flag"].map((id) => [
+      id,
+      { dataUrl: `data:image/jpeg;base64,${"A".repeat(24)}`, w: 640, h: 480 },
+    ]),
+  );
+  const html = reportHtml(report, files);
+  const enumHtml = html.slice(html.indexOf("Service enumeration"), html.indexOf("Vulnerability"));
+  assert.equal(enumHtml.includes("Not recorded."), false);
+  assert.equal(enumHtml.includes("Step 3"), false);
+  assert.ok(enumHtml.indexOf("ENUM-INTRO-TOKEN") < enumHtml.indexOf("STEP-SCAN-TEXT"));
+  const scan = enumHtml.indexOf("STEP-SCAN-TEXT");
+  const scanImg = enumHtml.indexOf("<img", scan);
+  const scanCap = enumHtml.indexOf("cap-scan-output", scanImg);
+  const scanExtra = enumHtml.indexOf("cap-scan-extra", scanCap);
+  const version = enumHtml.indexOf("STEP-VERSION-TEXT", scanExtra);
+  const versionImg = enumHtml.indexOf("<img", version);
+  const versionCap = enumHtml.indexOf("cap-version-banner", versionImg);
+  assert.ok(scan >= 0 && scanImg > scan && scanCap > scanImg && scanExtra > scanCap);
+  assert.ok(version > scanExtra && versionImg > version && versionCap > versionImg);
+  const foothold = html.slice(html.indexOf("Initial access"), html.indexOf("Privilege escalation"));
+  assert.equal(foothold.includes("Not recorded."), false);
+  assert.ok(foothold.indexOf("STEP-SHELL-TEXT") < foothold.indexOf("<img"));
+  assert.ok(foothold.indexOf("<img") < foothold.indexOf("cap-shell-frame"));
+  const proofAt = html.indexOf("Proof and other evidence");
+  assert.ok(proofAt > html.indexOf("cap-shell-frame"));
+  assert.ok(html.indexOf("cap-flag-proof") > proofAt);
+  assert.match(html, /Figure 1\. cap-scan-output/);
+  assert.match(html, /Figure 2\. cap-scan-extra/);
+  assert.match(html, /Figure 5\. cap-flag-proof/);
+
+  const md = reportMarkdown(report);
+  const mdEnum = md.slice(md.indexOf("Service enumeration"), md.indexOf("Vulnerability"));
+  assert.ok(mdEnum.indexOf("ENUM-INTRO-TOKEN") < mdEnum.indexOf("STEP-SCAN-TEXT"));
+  assert.ok(mdEnum.indexOf("STEP-SCAN-TEXT") < mdEnum.indexOf("cap-scan-output"));
+  assert.ok(mdEnum.indexOf("cap-scan-extra") < mdEnum.indexOf("STEP-VERSION-TEXT"));
+  assert.ok(mdEnum.indexOf("STEP-VERSION-TEXT") < mdEnum.indexOf("cap-version-banner"));
+  assert.equal(mdEnum.includes("##### Step 3"), false);
+  const mdFoot = md.slice(md.indexOf("Initial access"), md.indexOf("Privilege escalation"));
+  assert.ok(mdFoot.indexOf("STEP-SHELL-TEXT") < mdFoot.indexOf("cap-shell-frame"));
+  assert.ok(md.indexOf("Proof and other evidence") > md.indexOf("cap-shell-frame"));
+  assert.ok(md.indexOf("cap-flag-proof") > md.indexOf("Proof and other evidence"));
+  assert.equal(md.includes("No screenshot listed."), false);
+
+  const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xd9, 0x00]);
+  const images = new Map<string, { jpeg: Uint8Array; w: number; h: number }>([
+    ["shot-scan", { jpeg, w: 640, h: 480 }],
+    ["shot-scan-2", { jpeg, w: 800, h: 600 }],
+    ["shot-version", { jpeg, w: 640, h: 4000 }],
+    ["shot-shell", { jpeg, w: 100, h: 8000 }],
+    ["shot-flag", { jpeg, w: 400, h: 300 }],
+  ]);
+  const pdf = Buffer.from(buildReportPdf(report, images)).toString("latin1");
+  const order = [
+    "ENUM-INTRO-TOKEN",
+    "STEP-SCAN-TEXT",
+    "/Im1 Do",
+    "Figure 1. cap-scan-output",
+    "/Im2 Do",
+    "Figure 2. cap-scan-extra",
+    "STEP-VERSION-TEXT",
+    "/Im3 Do",
+    "Figure 3. cap-version-banner",
+    "STEP-SHELL-TEXT",
+    "/Im4 Do",
+    "Figure 4. cap-shell-frame",
+    "Proof and other evidence",
+    "/Im5 Do",
+    "Figure 5. cap-flag-proof",
+  ];
+  let at = -1;
+  for (const token of order) {
+    const next = pdf.indexOf(token, at + 1);
+    assert.ok(next > at, token);
+    at = next;
+  }
+  const streams = pdf
+    .split("stream\n")
+    .slice(1)
+    .map((part) => part.split("endstream")[0]);
+  for (const [name, caption] of [
+    ["/Im1 Do", "Figure 1. cap-scan-output"],
+    ["/Im3 Do", "Figure 3. cap-version-banner"],
+    ["/Im4 Do", "Figure 4. cap-shell-frame"],
+    ["/Im5 Do", "Figure 5. cap-flag-proof"],
+  ] as const) {
+    const stream = streams.find((item) => item.includes(name));
+    assert.ok(stream, name);
+    assert.ok(stream.includes(caption));
+  }
+  const tall = streams.find((item) => item.includes("/Im4 Do")) ?? "";
+  const placed = /([\d.]+) 0 0 ([\d.]+) [\d.-]+ [\d.-]+ cm\n\/Im4 Do/.exec(tall);
+  assert.ok(placed);
+  assert.ok(Number(placed[2]) <= 360);
+  assert.ok(Number(placed[2]) > 40);
 });
 
 test("markdown carries the methodologies, the set, and the score caveat", () => {

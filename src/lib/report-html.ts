@@ -1,4 +1,18 @@
-import { effectiveAccess, hostKindIndex, hostLabel, hostStarted, hostTitle, normaliseOsid, reachedLabel, scoreCaveat, type ExamReport, type HostReport } from "./report-model.ts";
+import {
+  effectiveAccess,
+  hostKindIndex,
+  hostLabel,
+  hostStarted,
+  hostTitle,
+  normaliseOsid,
+  reachedLabel,
+  scoreCaveat,
+  stepsForExport,
+  type ExamReport,
+  type HostReport,
+  type ShotMeta,
+  type WalkStep,
+} from "./report-model.ts";
 
 export type ShotFile = { dataUrl: string; w: number; h: number };
 
@@ -30,13 +44,19 @@ function flagLine(label: string, value: string): string {
   return `<p><strong>${label}</strong> ${esc(value.trim() || "Not obtained.")}</p>`;
 }
 
-function figures(host: HostReport, shots: Map<string, ShotFile>, start: number): { html: string; next: number } {
-  if (host.shots.length === 0) return { html: "", next: start };
+function figures(
+  list: ShotMeta[],
+  shots: Map<string, ShotFile>,
+  start: number,
+): { html: string; next: number } {
+  if (list.length === 0) return { html: "", next: start };
   let n = start;
-  const parts = host.shots.map((shot) => {
+  const parts = list.map((shot) => {
     n += 1;
     const file = shots.get(shot.id);
-    const caption = shot.caption.trim() || "Proof screenshot. The flag, the identity, and the IP are in this frame.";
+    const caption =
+      shot.caption.trim() ||
+      "Proof screenshot. The flag, the identity, and the IP are in this frame.";
     const src = file ? jpegSrc(file.dataUrl) : null;
     const note = src ? "" : " File missing.";
     const img = src
@@ -47,22 +67,72 @@ function figures(host: HostReport, shots: Map<string, ShotFile>, start: number):
   return { html: parts.join("\n"), next: n };
 }
 
-function hostSection(host: HostReport, number: string, hosts: HostReport[], shots: Map<string, ShotFile>, figure: number): { html: string; next: number } {
-  const figs = figures(host, shots, figure);
+function phaseBlock(
+  heading: string,
+  intro: string,
+  steps: WalkStep[],
+  empty: string,
+  shots: Map<string, ShotFile>,
+  figure: number,
+): { html: string; next: number } {
+  const visible = stepsForExport(steps);
+  const introHtml = intro.trim() ? block(intro, "") : visible.length ? "" : block("", empty);
+  let n = figure;
+  const parts = visible.map((step, index) => {
+    const body = step.text.trim() ? block(step.text, "") : "";
+    const figs = figures(step.shots, shots, n);
+    n = figs.next;
+    return `<div class="step"><h5>Step ${index + 1}</h5>${body}${figs.html}</div>`;
+  });
+  return { html: `<h4>${heading}</h4>\n${introHtml}${parts.join("\n")}`, next: n };
+}
+
+function hostSection(
+  host: HostReport,
+  number: string,
+  hosts: HostReport[],
+  shots: Map<string, ShotFile>,
+  figure: number,
+): { html: string; next: number } {
   const index = hostKindIndex(hosts, host);
+  const enumeration = phaseBlock(
+    `${number}.1 Service enumeration`,
+    host.enumeration,
+    host.enumerationSteps,
+    "Not recorded.",
+    shots,
+    figure,
+  );
+  const foothold = phaseBlock(
+    `${number}.3 Initial access`,
+    host.foothold,
+    host.footholdSteps,
+    "Not recorded.",
+    shots,
+    enumeration.next,
+  );
+  const privescEmpty =
+    effectiveAccess(host) === "full" ? "Not recorded." : "Privilege escalation was not reached.";
+  const privesc = phaseBlock(
+    `${number}.4 Privilege escalation`,
+    host.privesc,
+    host.privescSteps,
+    privescEmpty,
+    shots,
+    foothold.next,
+  );
+  const proof = figures(host.shots, shots, privesc.next);
+  const proofHtml = host.shots.length ? `<h5>Proof and other evidence</h5>\n${proof.html}` : "";
   return {
-    next: figs.next,
+    next: proof.next,
     html: `<section>
       <h3>${number} ${esc(hostTitle(host, index))}</h3>
       <p class="reached">Reached: ${esc(reachedLabel(host))}.</p>
-      <h4>${number}.1 Service enumeration</h4>
-      ${block(host.enumeration, "Not recorded.")}
+      ${enumeration.html}
       <h4>${number}.2 Vulnerability</h4>
       ${block([host.vulnName.trim() && `Name: ${host.vulnName.trim()}`, host.severity.trim() && `Severity: ${host.severity.trim()}`, host.vulnExplanation.trim()].filter(Boolean).join("\n"), "Not recorded.")}
-      <h4>${number}.3 Initial access</h4>
-      ${block(host.foothold, "Not recorded.")}
-      <h4>${number}.4 Privilege escalation</h4>
-      ${block(host.privesc, effectiveAccess(host) === "full" ? "Not recorded." : "Privilege escalation was not reached.")}
+      ${foothold.html}
+      ${privesc.html}
       <h4>${number}.5 Exploit code</h4>
       ${block([host.exploitUrl.trim() && `Original: ${host.exploitUrl.trim()}`, host.exploitCode.trim() && `Modified code:\n${host.exploitCode.trim()}`, host.exploitChanges.trim() && `Changes: ${host.exploitChanges.trim()}`].filter(Boolean).join("\n\n"), "Not recorded.")}
       <h4>${number}.6 Fix</h4>
@@ -70,7 +140,7 @@ function hostSection(host: HostReport, number: string, hosts: HostReport[], shot
       <h4>${number}.7 Proof</h4>
       ${flagLine("local.txt:", host.localFlag)}
       ${flagLine("proof.txt:", host.proofFlag)}
-      ${figs.html}
+      ${proofHtml}
     </section>`,
   };
 }
@@ -101,7 +171,9 @@ export function reportHtml(report: ExamReport, shots: Map<string, ShotFile>): st
   const pocBlocks = report.hosts.filter(hostStarted).flatMap((host) => {
     if (!host.exploitCode.trim() && !host.exploitUrl.trim()) return [];
     const index = hostKindIndex(report.hosts, host);
-    return [`${hostLabel(host, index)}\n${[host.exploitUrl.trim() && `Original: ${host.exploitUrl.trim()}`, host.exploitCode.trim(), host.exploitChanges.trim() && `Changes: ${host.exploitChanges.trim()}`].filter(Boolean).join("\n\n")}`];
+    return [
+      `${hostLabel(host, index)}\n${[host.exploitUrl.trim() && `Original: ${host.exploitUrl.trim()}`, host.exploitCode.trim(), host.exploitChanges.trim() && `Changes: ${host.exploitChanges.trim()}`].filter(Boolean).join("\n\n")}`,
+    ];
   });
   const appendix = [...pocBlocks, report.pocAppendix.trim()].filter(Boolean).join("\n\n");
   return `<!DOCTYPE html>
@@ -114,11 +186,13 @@ export function reportHtml(report: ExamReport, shots: Map<string, ShotFile>): st
     * { box-sizing: border-box; }
     body { margin: 0; color: #1a1a1a; background: #fff; font: 11.5pt/1.45 Georgia, "Times New Roman", serif; }
     main { max-width: 42rem; margin: 0 auto; padding: 1.5rem 0 3rem; }
-    h1, h2, h3, h4 { font-family: Calibri, "Segoe UI", sans-serif; line-height: 1.25; page-break-after: avoid; }
+    h1, h2, h3, h4, h5 { font-family: Calibri, "Segoe UI", sans-serif; line-height: 1.25; page-break-after: avoid; }
     h1 { font-size: 22pt; font-weight: 700; margin: 0 0 0.4rem; }
     h2 { font-size: 15pt; margin: 1.6rem 0 0.4rem; }
     h3 { font-size: 12.5pt; margin: 1rem 0 0.3rem; }
     h4 { font-size: 11.5pt; margin: 0.8rem 0 0.25rem; }
+    h5 { font-size: 11pt; margin: 0.65rem 0 0.2rem; }
+    .step { margin: 0.15rem 0 0.9rem; break-inside: avoid; page-break-inside: avoid; }
     p { margin: 0.35rem 0 0.7rem; }
     .kicker { font-family: Calibri, "Segoe UI", sans-serif; letter-spacing: 0.14em; font-size: 10pt; margin: 0 0 0.4rem; }
     .cover { page-break-after: always; min-height: 70vh; padding-top: 18vh; }
@@ -130,7 +204,7 @@ export function reportHtml(report: ExamReport, shots: Map<string, ShotFile>): st
     table.findings th { background: #f3f3f3; }
     .prose { white-space: pre-wrap; font-family: Consolas, "Courier New", monospace; font-size: 10pt; line-height: 1.4; background: #f6f6f6; padding: 0.6rem 0.7rem; margin: 0.3rem 0 0.8rem; }
     .reached { font-family: Calibri, "Segoe UI", sans-serif; }
-    figure { margin: 0.8rem 0 1.2rem; page-break-inside: avoid; }
+    figure { margin: 0.45rem 0 0.9rem; break-inside: avoid; page-break-inside: avoid; }
     img { max-width: 100%; height: auto; border: 1px solid #ccc; }
     figcaption { font-family: Calibri, "Segoe UI", sans-serif; font-size: 10pt; margin-top: 0.3rem; }
     .missing { font-family: Calibri, "Segoe UI", sans-serif; }

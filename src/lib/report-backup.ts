@@ -1,4 +1,4 @@
-import { parseReport, reportFileBase, type ExamReport } from "./report-model.ts";
+import { hostShotList, parseReport, reportFileBase, type ExamReport } from "./report-model.ts";
 import { shotTimestamp } from "./report-shot-file.ts";
 import type { StoredShot } from "./report-shots.ts";
 
@@ -225,7 +225,7 @@ function referencedShotIds(report: ExamReport): string[] {
   const ids: string[] = [];
   const seen = new Set<string>();
   for (const host of report.hosts) {
-    for (const shot of host.shots) {
+    for (const shot of hostShotList(host)) {
       if (seen.has(shot.id)) continue;
       seen.add(shot.id);
       ids.push(shot.id);
