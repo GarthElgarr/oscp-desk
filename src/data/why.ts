@@ -239,6 +239,10 @@ john --list=formats prints formats John knows. | head shows the start of a long 
 unshadow merges /etc/passwd and /etc/shadow into the one file John expects for Linux accounts. You need both. passwd alone has an x where the hash should be, and John will say no hashes loaded.
 Exhausted means the wordlist ended with no hit.`,
 
+  "pw-archive": `unzip -t and 7z t ask whether the archive is locked. A password prompt means you convert it. No prompt, and the test says the archive is fine, means it is cleartext. Stop. Do not crack a file that already opened.
+zip2john and 7z2john turn the archive into a hash file. john does not understand the zip or the 7z itself. > writes that hash. --wordlist is rockyou. john --show prints the password when one is already cracked. rar2john is the same shape for a .rar. If 7z2john is not on PATH, it lives under /usr/share/john/.
+No password hashes loaded means you pointed john at the archive, or the converter wrote nothing. Exhausted means rockyou ended with no hit. A finding is a password from --show. Try it on the other accounts. A cleartext extract and an empty hash file are noise.`,
+
   "pw-hashcat": `hashcat -m selects the mode. 1000 is NTLM, 5600 is NetNTLMv2, 13100 is Kerberos TGS etype 23, 18200 is AS-REP. The next argument is the hash file, one hash per line, in the format that mode expects. The last argument is the wordlist.
 --show prints cracked results and does not start a new run. Status Cracked is success. Separator unmatched or a token length error means the mode or the line format is wrong, not that the password is strong. A token-length error and Exhausted are noise.`,
 

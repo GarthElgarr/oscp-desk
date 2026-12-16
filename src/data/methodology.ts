@@ -1385,6 +1385,30 @@ user:password`,
     next: "Or open Builders and pick john. Use the password. Do not start a rules marathon in the exam unless this is the only lead.",
   },
   {
+    id: "pw-archive",
+    section: "Passwords",
+    title: "Protected archive",
+    look: "A .zip, .7z, or .rar in a backup or a loot folder, and unzip or 7z asks for a password. That password often unlocks a second account. Copy the archive to Kali first. A finding is zip2john or 7z2john writing a hash, then john --show printing the password. No password hashes loaded means you pointed john at the archive. A cleartext archive that extracts with no prompt is noise. Stop. Exhausted means it is not in rockyou. Do not start a rules marathon.",
+    cmd: `# password prompt means crack it. No prompt means cleartext. Stop.
+unzip -t <file.zip>
+7z t <file.7z>
+
+# ZIP. Crack the hash, not the archive.
+zip2john <file.zip> > zip.hash
+john --wordlist=/usr/share/wordlists/rockyou.txt zip.hash
+john --show zip.hash
+
+# 7z. If 7z2john is not on PATH, it lives under /usr/share/john/.
+7z2john <file.7z> > 7z.hash
+john --wordlist=/usr/share/wordlists/rockyou.txt 7z.hash
+john --show 7z.hash
+# rar is the same shape: rar2john <file.rar> > rar.hash, then john on rar.hash`,
+    alive: `<file.zip>:thepassword
+<file.7z>:thepassword`,
+    dead: "No password hashes loaded. You pointed john at the archive, or the converter wrote nothing. Or the archive extracts with no prompt: it is cleartext. Or exhausted: not in rockyou. Stop. Do not crack a file that already opened.",
+    next: "Or open Builders and pick john. The password is the reuse card. Try it for every local user and for root, once. Do not start a rules marathon unless this is the only lead.",
+  },
+  {
     id: "pw-hashcat",
     section: "Passwords",
     title: "Hashcat",

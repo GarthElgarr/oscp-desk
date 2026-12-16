@@ -104,6 +104,7 @@ const CARD_LINKS: Record<string, DeskLink[]> = {
   "ad-zerologon": [{ label: "nxc", section: "Active Directory", tool: "nxc", anchor: "builder-nxc" }],
   "pw-id": [{ label: "Identify", section: "Passwords", tool: "identify", anchor: "builder-identify" }],
   "pw-john": [{ label: "john", section: "Passwords", tool: "john", anchor: "builder-john" }],
+  "pw-archive": [{ label: "john", section: "Passwords", tool: "john", anchor: "builder-john" }],
   "pw-hashcat": [{ label: "hashcat", section: "Passwords", tool: "hashcat", anchor: "builder-hashcat" }],
   "pw-landed": [{ label: "Loot", section: "Loot", anchor: "panel-loot" }],
   "pw-linuxhash": [{ label: "john", section: "Passwords", tool: "john", anchor: "builder-john" }],
