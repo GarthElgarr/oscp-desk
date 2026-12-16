@@ -255,16 +255,198 @@
     0 0 28px color-mix(in srgb, var(--xfer-violet) 16%, transparent);
 }
 
-.xfer-menace > article > :first-child {
-  overflow: hidden;
+.xfer-hud {
+  pointer-events: none;
 }
 
-.xfer-menace > article > :first-child::before {
+.xfer-scan {
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent 3px,
+    color-mix(in srgb, var(--xfer-cyan) 16%, transparent) 3px,
+    color-mix(in srgb, var(--xfer-cyan) 16%, transparent) 4px
+  );
+  opacity: 0.28;
+  pointer-events: none;
+}
+
+.xfer-sweep {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 22%;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    color-mix(in srgb, var(--xfer-cyan) 18%, transparent),
+    transparent
+  );
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.xfer-corner {
+  position: absolute;
+  width: 1.15rem;
+  height: 1.15rem;
+  overflow: visible;
+  fill: none;
+  stroke: var(--xfer-cyan);
+  stroke-width: 1.25;
+  stroke-linecap: square;
+  pointer-events: none;
+  filter: drop-shadow(0 0 2px color-mix(in srgb, var(--xfer-cyan) 70%, transparent));
+}
+
+.xfer-corner-tl {
+  top: 0.35rem;
+  left: 0.35rem;
+}
+
+.xfer-corner-tr {
+  top: 0.35rem;
+  right: 0.35rem;
+}
+
+.xfer-corner-bl {
+  bottom: 0.35rem;
+  left: 0.35rem;
+}
+
+.xfer-corner-br {
+  right: 0.35rem;
+  bottom: 0.35rem;
+}
+
+.xfer-band {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 9.25rem;
+  pointer-events: none;
+}
+
+.xfer-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--xfer-cyan) 18%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--xfer-cyan) 18%, transparent) 1px, transparent 1px);
+  background-size: 16px 16px;
+  opacity: 0.45;
+  mask-image: linear-gradient(to top, #000 0%, #000 72%, transparent 100%);
+  pointer-events: none;
+}
+
+.xfer-wave {
+  position: absolute;
+  top: 0.15rem;
+  right: 4.5rem;
+  left: 5.2rem;
+  height: 1.35rem;
+  fill: none;
+  stroke: var(--xfer-cyan);
+  stroke-width: 1.25;
+  opacity: 0.55;
+  pointer-events: none;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--xfer-cyan) 80%, transparent));
+}
+
+.xfer-bars {
+  position: absolute;
+  top: 0.4rem;
+  left: 0.75rem;
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 1rem;
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.xfer-bars span {
+  display: block;
+  width: 3px;
+  background: var(--xfer-cyan);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--xfer-cyan) 80%, transparent);
+}
+
+.xfer-bars span:nth-child(1) {
+  height: 35%;
+}
+
+.xfer-bars span:nth-child(2) {
+  height: 70%;
+}
+
+.xfer-bars span:nth-child(3) {
+  height: 48%;
+}
+
+.xfer-bars span:nth-child(4) {
+  height: 100%;
+}
+
+.xfer-bars span:nth-child(5) {
+  height: 58%;
+}
+
+.xfer-bars span:nth-child(6) {
+  height: 82%;
+}
+
+.xfer-bars span:nth-child(7) {
+  height: 42%;
+}
+
+.xfer-win {
+  position: absolute;
+  border: 1px solid color-mix(in srgb, var(--xfer-cyan) 38%, transparent);
+  border-radius: 0.3rem;
+  background: color-mix(in srgb, #041016 62%, transparent);
+  box-shadow:
+    0 0 12px color-mix(in srgb, var(--xfer-cyan) 16%, transparent),
+    inset 0 0 16px color-mix(in srgb, var(--xfer-cyan) 8%, transparent);
+  pointer-events: none;
+}
+
+.xfer-win::before {
   content: "";
-  float: right;
-  width: 5.6rem;
-  height: 7.35rem;
-  margin: 0 0 0.4rem 0.7rem;
+  display: block;
+  height: 0.8rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--xfer-cyan) 28%, transparent);
+  background:
+    radial-gradient(circle at 0.45rem 50%, color-mix(in srgb, var(--xfer-cyan) 75%, transparent) 0 1.5px, transparent 1.7px),
+    radial-gradient(circle at 0.95rem 50%, color-mix(in srgb, var(--xfer-cyan) 45%, transparent) 0 1.5px, transparent 1.7px),
+    radial-gradient(circle at 1.45rem 50%, color-mix(in srgb, var(--xfer-green) 70%, transparent) 0 1.5px, transparent 1.7px);
+}
+
+.xfer-win-a {
+  bottom: 0.4rem;
+  left: 0.5rem;
+  width: 34%;
+  height: 6.5rem;
+}
+
+.xfer-win-b {
+  bottom: 0.85rem;
+  left: 31.5%;
+  width: 36%;
+  height: 6rem;
+  opacity: 0.82;
+}
+
+.xfer-win-c {
+  right: 0.5rem;
+  bottom: 0.3rem;
+  width: 33%;
+  height: 6.7rem;
+  opacity: 0.7;
 }
 
 .xfer-arc {
@@ -288,16 +470,6 @@
 .xfer-arc-c {
   stroke: var(--xfer-green);
   filter: drop-shadow(0 0 3px var(--xfer-green));
-}
-
-.xfer-head {
-  transform-box: fill-box;
-  transform-origin: center 42%;
-}
-
-.xfer-eyes {
-  transform-box: fill-box;
-  transform-origin: center;
 }
 
 .xfer-frag {
@@ -407,6 +579,15 @@
   }
 }
 
+@keyframes xfer-sweep {
+  0% {
+    transform: translateY(-120%);
+  }
+  100% {
+    transform: translateY(480%);
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .xfer-menace > article {
     padding-bottom: 9.25rem;
@@ -442,12 +623,8 @@
     animation: xfer-arc 5.4s linear infinite 0.55s;
   }
 
-  .xfer-eyes {
-    transition: transform 80ms linear;
-  }
-
-  .xfer-eyes-shut {
-    transform: scaleY(0.08);
+  .xfer-sweep {
+    animation: xfer-sweep 7.5s linear infinite;
   }
 
   .xfer-frag {
@@ -463,7 +640,7 @@
   .xfer-halo,
   .xfer-arc,
   .xfer-frag,
-  .xfer-eyes {
+  .xfer-sweep {
     animation: none;
   }
 
@@ -472,8 +649,8 @@
     opacity: 0;
   }
 
-  .xfer-eyes,
-  .xfer-eyes-shut {
-    transform: none;
+  .xfer-band,
+  .xfer-sweep {
+    display: none;
   }
 }

@@ -4,15 +4,11 @@ import test from "node:test";
 import {
   FRAGMENT_LIFE_MS,
   FRAGMENT_SLOTS,
-  GAZE_MAX,
-  HEAD_TILT_MAX,
   MAX_LIVE_FRAGMENTS,
   SPAWN_GAP_MS,
   TRANSFER_FRAGMENTS,
   canSpawnFragment,
   fragmentLife,
-  gazeOffset,
-  headTilt,
   nextSpawnDelay,
   pickFragment,
   pickSlot,
@@ -113,28 +109,18 @@ test("slots avoid ones already on screen", () => {
   );
 });
 
-test("the watcher looks toward the pointer and rests at center", () => {
-  assert.deepEqual(gazeOffset(0, 0), { x: 0, y: 0 });
-  const far = gazeOffset(800, 0);
-  assert.ok(Math.abs(far.x - GAZE_MAX) < 1e-9);
-  assert.equal(far.y, 0);
-  const near = gazeOffset(28, 0);
-  assert.ok(Math.abs(near.x - 1) < 1e-9);
-  assert.equal(headTilt(0), 0);
-  assert.equal(headTilt(4), HEAD_TILT_MAX);
-  assert.equal(headTilt(-4), -HEAD_TILT_MAX);
-  assert.equal(headTilt(Number.NaN), 0);
-});
-
 test("the menace layer is decorative and the transfer form stays mounted", () => {
   const view = readFileSync(new URL("../components/transfer-menace.tsx", import.meta.url), "utf8");
+  const lib = readFileSync(new URL("./transfer-menace.ts", import.meta.url), "utf8");
   const panel = readFileSync(new URL("../components/uploads-panel.tsx", import.meta.url), "utf8");
   const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
   assert.match(view, /aria-hidden="true"/);
   assert.match(view, /pointer-events-none/);
+  assert.match(view, /className="xfer-hud pointer-events-none/);
   assert.match(view, /shouldAnimateTransferMenace/);
-  assert.match(view, /requestAnimationFrame/);
   assert.match(view, /prefers-reduced-motion: reduce/);
+  assert.doesNotMatch(view, /HackerWatcher|xfer-watcher|gazeOffset|headTilt/);
+  assert.doesNotMatch(lib, /gazeOffset|headTilt|GAZE_MAX|HEAD_TILT_MAX/);
   assert.match(panel, /<TransferMenace>/);
   assert.match(panel, /id="panel-uploads"/);
   assert.match(
@@ -144,5 +130,9 @@ test("the menace layer is decorative and the transfer form stays mounted", () =>
   assert.match(css, /@keyframes xfer-pulse/);
   assert.match(css, /@keyframes xfer-arc/);
   assert.match(css, /@keyframes xfer-frag/);
+  assert.match(css, /\.xfer-hud \{[\s\S]*pointer-events: none;/);
+  assert.match(css, /prefers-reduced-motion: reduce/);
   assert.match(css, /\.xfer-arc,\s*\n\s*\.xfer-frag \{\s*\n\s*opacity: 0;/);
+  assert.match(css, /\.xfer-band,\s*\n\s*\.xfer-sweep \{\s*\n\s*display: none;/);
+  assert.doesNotMatch(css, /xfer-watcher|xfer-eyes|xfer-head|first-child::before/);
 });
