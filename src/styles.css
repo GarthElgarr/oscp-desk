@@ -207,3 +207,273 @@
     animation: none;
   }
 }
+
+/* Uploads / file transfer: electric frame, scoped to the panel. */
+.xfer-menace {
+  --xfer-cyan: #3df0ff;
+  --xfer-violet: #b46cff;
+  --xfer-green: var(--color-alive);
+}
+
+.xfer-halo {
+  background:
+    radial-gradient(
+      ellipse at 0% 0%,
+      color-mix(in srgb, var(--xfer-cyan) 55%, transparent),
+      transparent 58%
+    ),
+    radial-gradient(
+      ellipse at 100% 8%,
+      color-mix(in srgb, var(--xfer-violet) 50%, transparent),
+      transparent 52%
+    ),
+    radial-gradient(
+      ellipse at 70% 100%,
+      color-mix(in srgb, var(--xfer-green) 42%, transparent),
+      transparent 48%
+    ),
+    radial-gradient(
+      ellipse at 8% 100%,
+      color-mix(in srgb, var(--color-primary) 38%, transparent),
+      transparent 46%
+    );
+  filter: blur(14px);
+  opacity: 0.72;
+}
+
+.xfer-menace::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: -3px;
+  z-index: 12;
+  border-radius: 0.7rem;
+  opacity: 0.85;
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--color-primary) 55%, transparent),
+    0 0 14px color-mix(in srgb, var(--xfer-cyan) 32%, transparent),
+    0 0 28px color-mix(in srgb, var(--xfer-violet) 16%, transparent);
+}
+
+.xfer-menace > article > :first-child {
+  overflow: hidden;
+}
+
+.xfer-menace > article > :first-child::before {
+  content: "";
+  float: right;
+  width: 5.6rem;
+  height: 7.35rem;
+  margin: 0 0 0.4rem 0.7rem;
+}
+
+.xfer-arc {
+  fill: none;
+  stroke: var(--xfer-cyan);
+  stroke-width: 1.6px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 14 108;
+  vector-effect: non-scaling-stroke;
+  opacity: 0;
+  filter: drop-shadow(0 0 3px var(--xfer-cyan));
+}
+
+.xfer-arc-b,
+.xfer-arc-d {
+  stroke: var(--xfer-violet);
+  filter: drop-shadow(0 0 3px var(--xfer-violet));
+}
+
+.xfer-arc-c {
+  stroke: var(--xfer-green);
+  filter: drop-shadow(0 0 3px var(--xfer-green));
+}
+
+.xfer-head {
+  transform-box: fill-box;
+  transform-origin: center 42%;
+}
+
+.xfer-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.xfer-frag {
+  position: absolute;
+  z-index: 1;
+  bottom: 0.45rem;
+  max-height: 8.4rem;
+  margin: 0;
+  overflow: hidden;
+  pointer-events: none;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.35;
+  color: color-mix(in srgb, var(--xfer-green) 78%, var(--xfer-cyan));
+  text-shadow: 0 0 8px color-mix(in srgb, var(--xfer-cyan) 65%, transparent);
+  background: transparent;
+  white-space: pre;
+  opacity: 0;
+}
+
+.xfer-frag-band-a {
+  left: 0.6rem;
+  width: calc(33.33% - 0.95rem);
+}
+
+.xfer-frag-band-b {
+  left: 33.33%;
+  width: calc(33.33% - 0.7rem);
+}
+
+.xfer-frag-band-c {
+  left: 66.66%;
+  width: calc(33.33% - 0.95rem);
+}
+
+@keyframes xfer-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--color-primary) 50%, transparent),
+      0 0 12px color-mix(in srgb, var(--xfer-cyan) 28%, transparent),
+      0 0 26px color-mix(in srgb, var(--xfer-violet) 14%, transparent);
+  }
+  45% {
+    opacity: 1;
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--xfer-cyan) 75%, var(--color-primary)),
+      0 0 18px color-mix(in srgb, var(--xfer-green) 62%, transparent),
+      0 0 34px color-mix(in srgb, var(--xfer-violet) 48%, transparent),
+      inset 0 0 14px color-mix(in srgb, var(--xfer-cyan) 22%, transparent);
+  }
+  70% {
+    opacity: 0.7;
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--xfer-violet) 55%, transparent),
+      0 0 16px color-mix(in srgb, var(--xfer-cyan) 24%, transparent);
+  }
+}
+
+@keyframes xfer-halo {
+  0%,
+  100% {
+    opacity: 0.42;
+  }
+  50% {
+    opacity: 0.88;
+  }
+}
+
+@keyframes xfer-arc {
+  0% {
+    stroke-dashoffset: 86;
+    opacity: 0;
+  }
+  7% {
+    opacity: 1;
+  }
+  14% {
+    opacity: 0.12;
+  }
+  22% {
+    opacity: 0.95;
+  }
+  34% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+  100% {
+    stroke-dashoffset: -24;
+    opacity: 0;
+  }
+}
+
+@keyframes xfer-frag {
+  0% {
+    opacity: 0;
+  }
+  14% {
+    opacity: 0.78;
+  }
+  70% {
+    opacity: 0.5;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .xfer-menace > article {
+    padding-bottom: 9.25rem;
+    background-image: linear-gradient(
+      to top,
+      color-mix(in srgb, var(--xfer-cyan) 8%, transparent),
+      color-mix(in srgb, var(--xfer-cyan) 8%, transparent) 9.25rem,
+      transparent 9.25rem
+    );
+  }
+
+  .xfer-menace::after {
+    animation: xfer-pulse 2.6s ease-in-out infinite;
+  }
+
+  .xfer-halo {
+    animation: xfer-halo 3.1s ease-in-out infinite;
+  }
+
+  .xfer-arc-a {
+    animation: xfer-arc 4.2s linear infinite;
+  }
+
+  .xfer-arc-b {
+    animation: xfer-arc 5.1s linear infinite 1.15s;
+  }
+
+  .xfer-arc-c {
+    animation: xfer-arc 4.6s linear infinite 2.2s;
+  }
+
+  .xfer-arc-d {
+    animation: xfer-arc 5.4s linear infinite 0.55s;
+  }
+
+  .xfer-eyes {
+    transition: transform 80ms linear;
+  }
+
+  .xfer-eyes-shut {
+    transform: scaleY(0.08);
+  }
+
+  .xfer-frag {
+    animation-name: xfer-frag;
+    animation-timing-function: ease-out;
+    animation-fill-mode: forwards;
+    animation-duration: 2.2s;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xfer-menace::after,
+  .xfer-halo,
+  .xfer-arc,
+  .xfer-frag,
+  .xfer-eyes {
+    animation: none;
+  }
+
+  .xfer-arc,
+  .xfer-frag {
+    opacity: 0;
+  }
+
+  .xfer-eyes,
+  .xfer-eyes-shut {
+    transform: none;
+  }
+}

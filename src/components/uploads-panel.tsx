@@ -5,6 +5,7 @@ import { transferPlan, transferBundle, transferOsForFile, transferPortWarning, T
 import { getGlobals, getGlobalsServer, subscribeGlobals } from "@/lib/desk-globals";
 import { deskFetch } from "@/lib/desk-fetch";
 import { useGlobalField } from "@/lib/use-global-field";
+import { TransferMenace } from "@/components/transfer-menace";
 
 const control = "min-h-11 w-full rounded-lg border border-border bg-bg px-3 text-sm text-fg outline-none";
 
@@ -133,6 +134,7 @@ export function UploadsPanel() {
   }
 
   return (
+    <TransferMenace>
     <article id="panel-uploads" className="min-w-0 scroll-mt-4 overflow-hidden rounded-lg border border-primary bg-surface">
       <div className="border-b border-border px-4 py-3">
         <p className="font-mono text-xs text-primary">Transfer</p>
@@ -248,5 +250,6 @@ export function UploadsPanel() {
         ) : null}
       </div>
     </article>
+    </TransferMenace>
   );
 }
