@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { nmapReportHtml } from "@/lib/nmap-html";
-import { listScanNames, nmapHttp, readScanXml } from "@/lib/nmap-scan.server";
+import { listScanNames, nmapHttp, readScanNmap, readScanXml } from "@/lib/nmap-scan.server";
 
 export const Route = createFileRoute("/api/nmap")({
   server: {
@@ -9,6 +9,13 @@ export const Route = createFileRoute("/api/nmap")({
         const url = new URL(request.url);
         const name = url.searchParams.get("name");
         if (!name) return Response.json({ names: listScanNames() });
+        if (url.searchParams.get("raw") === "1") {
+          const raw = readScanNmap(name);
+          if (raw === null) return new Response("That normal output is not in the scans folder.\n", { status: 404 });
+          return new Response(raw, {
+            headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+          });
+        }
         const xml = readScanXml(name);
         if (xml === null) return new Response("That scan is not in the scans folder.\n", { status: 404 });
         if (url.searchParams.get("html") === "1") {

@@ -1,8 +1,10 @@
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getJobs, getJobsServer, subscribeJobs } from "@/lib/live-jobs";
 import { deskFetch } from "@/lib/desk-fetch";
 import { presentNmapReport } from "@/lib/nmap-report";
 import { deskCard } from "@/lib/nmap-card";
+import { chooseNmapOutput, pullNmapIntoReport, pullNmapSummary, reportHasNmapScan } from "@/lib/nmap-pull";
+import { blankReport, loadReport, publishReport, saveReport, REPORT_EXTERNAL_EVENT, REPORT_STORE_KEY, type ExamReport } from "@/lib/report-model";
 
 type Script = { id: string; output: string };
 type Port = { proto: string; port: string; state: string; service: string; detail: string; scripts: Script[] };
@@ -45,6 +47,8 @@ function interesting(port: Port): boolean {
   return port.state === "open" || port.state === "open|filtered";
 }
 
+type RowNote = { text: string; bad: boolean };
+
 export function NmapReports({ onOpenCard }: { onOpenCard?: (id: string, section: string) => void }) {
   const [hosts, setHosts] = useState<Host[]>([]);
   const [error, setError] = useState("");
@@ -53,6 +57,10 @@ export function NmapReports({ onOpenCard }: { onOpenCard?: (id: string, section:
   const [showClosed, setShowClosed] = useState(false);
   const [saved, setSaved] = useState<string[]>([]);
   const [openScript, setOpenScript] = useState<string | null>(null);
+  const [report, setReport] = useState<ExamReport | null>(null);
+  const [pulling, setPulling] = useState<string | null>(null);
+  const [notes, setNotes] = useState<Record<string, RowNote>>({});
+  const pullingRef = useRef<string | null>(null);
   const jobs = useSyncExternalStore(subscribeJobs, getJobs, getJobsServer);
   const nmapStamp = jobs
     .filter((job) => job.tool === "nmap")
@@ -69,6 +77,23 @@ export function NmapReports({ onOpenCard }: { onOpenCard?: (id: string, section:
   useEffect(() => {
     loadList();
   }, [nmapStamp]);
+
+  useEffect(() => {
+    function refresh() {
+      setReport(loadReport());
+    }
+    refresh();
+    function onStorage(event: StorageEvent) {
+      if (event.key !== REPORT_STORE_KEY) return;
+      refresh();
+    }
+    window.addEventListener("storage", onStorage);
+    window.addEventListener(REPORT_EXTERNAL_EVENT, refresh);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(REPORT_EXTERNAL_EVENT, refresh);
+    };
+  }, []);
 
   function showXml(xml: string, title: string) {
     const parsed = parseNmapXml(xml);
@@ -117,6 +142,62 @@ export function NmapReports({ onOpenCard }: { onOpenCard?: (id: string, section:
     showXml(await response.text(), `${name}.xml`);
   }
 
+  function note(name: string, text: string, bad: boolean) {
+    setNotes((current) => ({ ...current, [name]: { text, bad } }));
+  }
+
+  async function pullSaved(name: string) {
+    if (pullingRef.current) return;
+    pullingRef.current = name;
+    setPulling(name);
+    note(name, "", false);
+    try {
+      const xmlResponse = await deskFetch(`/api/nmap?name=${encodeURIComponent(name)}`);
+      if (!xmlResponse.ok) {
+        note(name, (await xmlResponse.text()).trim() || "That scan could not be read.", true);
+        return;
+      }
+      const parsed = parseNmapXml(await xmlResponse.text());
+      if (parsed.error) {
+        note(name, parsed.error, true);
+        return;
+      }
+      const rawResponse = await deskFetch(`/api/nmap?name=${encodeURIComponent(name)}&raw=1`);
+      const rawText = rawResponse.ok ? await rawResponse.text() : "";
+      let htmlOk = false;
+      let htmlText = "";
+      if (!rawResponse.ok || !rawText.trim()) {
+        const htmlResponse = await deskFetch(`/api/nmap?name=${encodeURIComponent(name)}&html=1`);
+        htmlOk = htmlResponse.ok;
+        htmlText = htmlOk ? await htmlResponse.text() : "";
+      }
+      const chosen = chooseNmapOutput({ ok: rawResponse.ok, text: rawText }, { ok: htmlOk, text: htmlText });
+      if (!chosen) {
+        note(name, "That scan has no output to pull.", true);
+        return;
+      }
+      const current = loadReport() ?? blankReport();
+      const result = pullNmapIntoReport(
+        current,
+        name,
+        parsed.hosts.map((host) => ({ ip: host.addr, hostname: host.hostname })),
+        chosen.text,
+        chosen.source,
+        () => crypto.randomUUID(),
+      );
+      if (result.report !== current) {
+        saveReport(result.report);
+        publishReport(result.report);
+      }
+      note(name, pullNmapSummary(result), false);
+    } catch {
+      note(name, "The scan could not be pulled. Try again.", true);
+    } finally {
+      pullingRef.current = null;
+      setPulling(null);
+    }
+  }
+
   return (
     <div id="panel-nmap" className="flex min-w-0 scroll-mt-4 flex-col gap-4">
       <article className="min-w-0 overflow-hidden rounded-lg border border-primary bg-surface">
@@ -125,7 +206,8 @@ export function NmapReports({ onOpenCard }: { onOpenCard?: (id: string, section:
           <h2 className="text-lg font-semibold">Nmap output</h2>
           <p className="mt-1 text-sm text-muted">
             XML is drawn as hosts and ports. HTML is shown as the page nmap produced, with scripts off. A scan started
-            above is listed here when its XML has been written.
+            above is listed here when its XML has been written. Pull into report copies that scan into the exam report
+            host with the same IP, or adds the host, under enumeration. A tick means it is already in the report.
           </p>
         </div>
         <div className="flex flex-col gap-3 px-4 py-4">
@@ -140,30 +222,47 @@ export function NmapReports({ onOpenCard }: { onOpenCard?: (id: string, section:
           </label>
           {saved.length > 0 ? (
             <div className="flex flex-wrap gap-2">
-              {saved.map((name) => (
-                <span key={name} className="inline-flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => void openSaved(name)}
-                    className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 font-mono text-xs text-fg"
-                  >
-                    {name}.xml
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const opened = window.open("", "_blank");
-                      if (opened) opened.opener = null;
-                      void presentNmapReport(name, opened).then((message) => {
-                        if (message) setError(message);
-                      });
-                    }}
-                    className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-xs text-primary"
-                  >
-                    HTML
-                  </button>
-                </span>
-              ))}
+              {saved.map((name) => {
+                const row = notes[name];
+                return (
+                  <span key={name} className="inline-flex max-w-full flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void openSaved(name)}
+                      className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 font-mono text-xs text-fg"
+                    >
+                      {name}.xml
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const opened = window.open("", "_blank");
+                        if (opened) opened.opener = null;
+                        void presentNmapReport(name, opened).then((message) => {
+                          if (message) setError(message);
+                        });
+                      }}
+                      className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-xs text-primary"
+                    >
+                      HTML
+                    </button>
+                    <button
+                      type="button"
+                      disabled={pulling !== null}
+                      onClick={() => void pullSaved(name)}
+                      className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-xs text-fg disabled:opacity-40"
+                    >
+                      Pull into report
+                    </button>
+                    {reportHasNmapScan(report, name) ? (
+                      <span className="font-mono text-sm text-alive" title="Pulled into the report" aria-label="Pulled into the report">
+                        ✓
+                      </span>
+                    ) : null}
+                    {row?.text ? <span className={"basis-full text-xs " + (row.bad ? "text-dead" : "text-muted")}>{row.text}</span> : null}
+                  </span>
+                );
+              })}
             </div>
           ) : (
             <p className="text-sm text-muted">No saved XML in the scans folder yet.</p>
