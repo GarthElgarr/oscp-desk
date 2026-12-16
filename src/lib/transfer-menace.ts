@@ -3,8 +3,6 @@
 export const MAX_LIVE_FRAGMENTS = 3;
 export const SPAWN_GAP_MS = { min: 2000, max: 4000 } as const;
 export const FRAGMENT_LIFE_MS = { min: 1500, max: 3000 } as const;
-export const GAZE_MAX = 4.2;
-export const HEAD_TILT_MAX = 8;
 
 /** Columns in the reserved footer band, under the form. */
 export const FRAGMENT_SLOTS = ["band-a", "band-b", "band-c"] as const;
@@ -140,18 +138,4 @@ export function canSpawnFragment(input: {
   if (!shouldAnimateTransferMenace(input.reducedMotion)) return false;
   if (input.hidden || !input.visible) return false;
   return input.count < MAX_LIVE_FRAGMENTS;
-}
-
-/** Pupil shift toward a pointer, clamped so the eye stays in the socket. */
-export function gazeOffset(dx: number, dy: number, max = GAZE_MAX): { x: number; y: number } {
-  const dist = Math.hypot(dx, dy);
-  if (!Number.isFinite(dist) || dist < 0.001) return { x: 0, y: 0 };
-  const reach = Math.min(max, dist / 28);
-  return { x: (dx / dist) * reach, y: (dy / dist) * reach };
-}
-
-/** Subtle lean. `nx` is the pointer's horizontal place relative to the panel, about -1..1. */
-export function headTilt(nx: number): number {
-  if (!Number.isFinite(nx)) return 0;
-  return Math.max(-HEAD_TILT_MAX, Math.min(HEAD_TILT_MAX, nx * 10));
 }
