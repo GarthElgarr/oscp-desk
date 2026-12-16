@@ -30,13 +30,24 @@ export function listScanNames(): string[] {
     .sort();
 }
 
-export function readScanXml(name: string): string | null {
+const SCAN_CAP = 2_000_000;
+
+function readScanFile(name: string, ext: "xml" | "nmap"): string | null {
   const safe = nmapName(name);
   if (!safe) return null;
-  const file = path.join(scansDir(), `${safe}.xml`);
+  const file = path.join(scansDir(), `${safe}.${ext}`);
   if (!file.startsWith(`${scansDir()}${path.sep}`)) return null;
   if (!existsSync(file)) return null;
-  return readFileSync(file, "utf8").slice(0, 2_000_000);
+  return readFileSync(file, "utf8").slice(0, SCAN_CAP);
+}
+
+export function readScanXml(name: string): string | null {
+  return readScanFile(name, "xml");
+}
+
+/** Normal nmap output, scans/<name>.nmap. Null when the name is unsafe or the file is missing. */
+export function readScanNmap(name: string): string | null {
+  return readScanFile(name, "nmap");
 }
 
 export function nmapRequest(body: unknown): { command: string; bin: string; args: string[]; profile: NmapProfile } | { error: string } {
