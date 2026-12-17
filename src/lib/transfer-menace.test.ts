@@ -128,11 +128,12 @@ test("the menace layer is decorative and the transfer form stays mounted", () =>
     /transferPortWarning\(port, \{ port: listing\.hostPort, listening: listing\.hostOk \}\)/,
   );
   assert.match(css, /@keyframes xfer-pulse/);
-  assert.match(css, /@keyframes xfer-arc/);
   assert.match(css, /@keyframes xfer-frag/);
   assert.match(css, /\.xfer-hud \{[\s\S]*pointer-events: none;/);
   assert.match(css, /prefers-reduced-motion: reduce/);
-  assert.match(css, /\.xfer-arc,\s*\n\s*\.xfer-frag \{\s*\n\s*opacity: 0;/);
+  assert.match(css, /\.xfer-frag \{\s*\n\s*opacity: 0;/);
   assert.match(css, /\.xfer-band,\s*\n\s*\.xfer-sweep \{\s*\n\s*display: none;/);
+  assert.doesNotMatch(view, /xfer-arc|ElectricArcs/);
+  assert.doesNotMatch(css, /xfer-arc/);
   assert.doesNotMatch(css, /xfer-watcher|xfer-eyes|xfer-head|first-child::before/);
 });
