@@ -23,7 +23,7 @@ import { transferBundle, transferPlan } from "./transfer-plan.ts";
 
 test("an upload name is the file, not a path", () => {
   assert.equal(uploadName("linpeas.sh"), "linpeas.sh");
-  assert.equal(uploadName("C:\\Users\\Public\\chisel.exe"), "chisel.exe");
+  assert.equal(uploadName("C:\\Users\\Public\\chisel_agent.exe"), "chisel_agent.exe");
   assert.equal(uploadName("../etc/passwd"), "passwd");
   assert.equal(uploadName(".hidden"), null);
 });

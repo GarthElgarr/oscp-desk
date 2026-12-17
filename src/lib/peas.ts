@@ -16,13 +16,13 @@ export const STANDARD_UPLOADS = [
     url: "https://live.sysinternals.com/accesschk.exe",
   },
   {
-    name: "chisel",
+    name: "chisel_agent",
     pack: "gzip",
     repo: "jpillora/chisel",
     asset: "^chisel_[0-9][0-9.]*_linux_amd64\\.gz$",
   },
   {
-    name: "chisel.exe",
+    name: "chisel_agent.exe",
     pack: "zip",
     repo: "jpillora/chisel",
     asset: "^chisel_[0-9][0-9.]*_windows_amd64\\.zip$",
@@ -38,13 +38,13 @@ export const STANDARD_UPLOADS = [
     url: "https://github.com/BeichenDream/GodPotato/releases/latest/download/GodPotato-NET4.exe",
   },
   {
-    name: "agent",
+    name: "ligolo_agent",
     pack: "tar",
     repo: "nicocha30/ligolo-ng",
     asset: "^ligolo-ng_agent_[0-9][0-9.]*_linux_amd64\\.tar\\.gz$",
   },
   {
-    name: "agent.exe",
+    name: "ligolo_agent.exe",
     pack: "zip",
     repo: "nicocha30/ligolo-ng",
     asset: "^ligolo-ng_agent_[0-9][0-9.]*_windows_amd64\\.zip$",

@@ -105,8 +105,8 @@ export const TRANSFER_PRESETS = [
   { id: "accesschk", file: "accesschk.exe" },
   { id: "pspy", file: "pspy64" },
   { id: "godpotato", file: "GodPotato-NET4.exe" },
-  { id: "chisel", file: "chisel" },
-  { id: "chisel-win", file: "chisel.exe" },
+  { id: "chisel", file: "chisel_agent" },
+  { id: "chisel-win", file: "chisel_agent.exe" },
 ] as const;
 
 function plainAbsoluteDir(dir: string): string | null {
