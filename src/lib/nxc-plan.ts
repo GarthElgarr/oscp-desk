@@ -37,7 +37,7 @@ export const NXC_FLAGS = new Set([
   "--key",
 ]);
 
-const NXC_MODULES = new Set(["gpp_password", "laps", "adcs", "zerologon"]);
+const NXC_MODULES = new Set(["gpp_password", "laps", "adcs", "zerologon", "lsassy"]);
 
 export function nxcTarget(value: string): string | null {
   return hostOrSubnet(value);
