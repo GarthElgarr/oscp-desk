@@ -223,7 +223,7 @@
     ),
     radial-gradient(
       ellipse at 100% 8%,
-      color-mix(in srgb, var(--xfer-violet) 50%, transparent),
+      color-mix(in srgb, var(--color-primary) 50%, transparent),
       transparent 52%
     ),
     radial-gradient(
@@ -444,24 +444,3 @@
   opacity: 0.7;
 }
 
-.xfer-arc {
-  fill: none;
-  stroke: var(--xfer-cyan);
-  stroke-width: 1.6px;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  vector-effect: non-scaling-stroke;
-  opacity: 0.85;
-  filter: drop-shadow(0 0 3px var(--xfer-cyan));
-}
-
-.xfer-arc-b,
-.xfer-arc-d {
-  stroke: var(--color-primary);
-  filter: drop-shadow(0 0 3px var(--color-primary));
-}
-
-.xfer-arc-c {
-  stroke: var(--xfer-green);
-  filter: drop-shadow(0 0 3px var(--xfer-green));
-}

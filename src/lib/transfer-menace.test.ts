@@ -30,6 +30,8 @@ test("the transfer frame keeps a static glow and runs no timers", () => {
   assert.match(css, /--xfer-green/);
   assert.match(css, /var\(--color-primary\)/);
   assert.match(css, /\.xfer-hud \{[\s\S]*pointer-events: none;/);
+  assert.doesNotMatch(view, /xfer-arc|ElectricFrame|ElectricArcs/);
+  assert.doesNotMatch(css, /xfer-arc/);
   assert.doesNotMatch(css, /@keyframes\s+xfer-/);
   assert.doesNotMatch(css, /animation:\s*xfer-/);
   assert.doesNotMatch(css, /xfer-frag|xfer-sweep|xfer-pulse|xfer-watcher|xfer-eyes|xfer-head/);
