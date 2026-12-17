@@ -223,7 +223,7 @@
     ),
     radial-gradient(
       ellipse at 100% 8%,
-      color-mix(in srgb, var(--xfer-violet) 50%, transparent),
+      color-mix(in srgb, var(--color-primary) 50%, transparent),
       transparent 52%
     ),
     radial-gradient(
