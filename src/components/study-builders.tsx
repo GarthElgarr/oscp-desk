@@ -1,4 +1,5 @@
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { LootPick } from "@/components/loot-card";
 import { AD_HOUR_STEPS } from "@/lib/ad-hour";
 import { AdHourSteps } from "@/lib/ad-hour-view";
 import { Shell } from "@/lib/builder-shell";
@@ -9,6 +10,7 @@ import { getExam, getExamServer, subscribeExam } from "@/lib/exam-lock";
 import { bannedCommand } from "@/lib/exam-rules";
 import { FFUF_LISTS, ffufPlan, type FfufMode } from "@/lib/ffuf-plan";
 import { getGlobals, getGlobalsServer, subscribeGlobals } from "@/lib/desk-globals";
+import { lootPull } from "@/lib/loot";
 import { smbEnumPlan, type SmbAuth, type SmbTool } from "@/lib/smb-enum-plan";
 import { sqliPlan, type SqliStep } from "@/lib/sqli-plan";
 import { useGlobalField } from "@/lib/use-global-field";
@@ -108,13 +110,28 @@ export function SmbBuilder() {
     <div id="builder-smb" className="scroll-mt-4 flex flex-col gap-3">
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="TOOL"><select className={control} value={tool} onChange={(e) => setTool(e.target.value as SmbTool)}><option value="enum4linux-ng">enum4linux-ng</option><option value="smbclient">smbclient</option><option value="smbmap">smbmap</option><option value="rpcclient">rpcclient</option></select></Field>
-        <Field label="AUTH"><select className={control} value={auth} onChange={(e) => setAuth(e.target.value as SmbAuth)}><option value="null">null</option><option value="guest">guest</option><option value="creds">credentials</option></select></Field>
+        <Field label="AUTH"><select className={control} value={auth} onChange={(e) => setAuth(e.target.value as SmbAuth)}><option value="null">null</option><option value="guest">guest</option><option value="creds">credentials</option><option value="hash">NT hash</option></select></Field>
         <Field label="TARGET"><input className={control} value={target} onChange={(e) => setTarget(e.target.value)} spellCheck={false} /></Field>
         <Field label="SHARE"><input className={control} value={share} onChange={(e) => setShare(e.target.value)} placeholder="optional" /></Field>
-        {auth === "creds" ? <Field label="USER"><input className={control} value={user} onChange={(e) => setUser(e.target.value)} /></Field> : null}
-        {auth === "creds" ? <Field label="PASSWORD"><input className={control} value={password} onChange={(e) => setPassword(e.target.value)} /></Field> : null}
+        {auth === "creds" || auth === "hash" ? <Field label="USER"><input className={control} value={user} onChange={(e) => setUser(e.target.value)} /></Field> : null}
+        {auth === "creds" || auth === "hash" ? <Field label={auth === "hash" ? "NT HASH" : "PASSWORD"}><input className={control} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={auth === "hash" ? "32 hex" : ""} spellCheck={false} /></Field> : null}
+        <LootPick
+          kinds={["user", "pass", "nt"]}
+          onPick={(item) => {
+            const pull = lootPull(item, "smb");
+            if (pull.user) setUser(pull.user);
+            if (pull.auth === "hash") {
+              setAuth("hash");
+              setPassword(pull.hash);
+              if (tool === "enum4linux-ng" || tool === "smbmap") setTool("smbclient");
+            } else if (pull.auth === "pass") {
+              setAuth("creds");
+              setPassword(pull.password);
+            }
+          }}
+        />
       </div>
-      <Shell title="SMB enumeration" blurb="Null, guest, or an account you already have. enum4linux-ng, smbclient, smbmap, and rpcclient." command={"command" in plan ? plan.command : ""} why={"command" in plan ? plan.why : ""} error={"error" in plan ? plan.error : ""} />
+      <Shell title="SMB enumeration" blurb="Null, guest, a password, or an NT hash. smbclient and rpcclient take the hash. enum4linux-ng and smbmap take a password." command={"command" in plan ? plan.command : ""} why={"command" in plan ? plan.why : ""} error={"error" in plan ? plan.error : ""} />
     </div>
   );
 }
@@ -207,6 +224,18 @@ export function AdHourBuilder() {
         <Field label="DOMAIN"><input className={control} value={domain} onChange={(e) => setDomain(e.target.value)} placeholder="exam.local" /></Field>
         <Field label="PASSWORD"><input className={control} value={password} onChange={(e) => setPassword(e.target.value)} /></Field>
         <Field label="NT HASH, OPTIONAL"><input className={control} value={hash} onChange={(e) => setHash(e.target.value)} spellCheck={false} /></Field>
+        <LootPick
+          kinds={["user", "pass", "nt"]}
+          onPick={(item) => {
+            const pull = lootPull(item, "adhour");
+            if (pull.user) setUser(pull.user);
+            if (pull.auth === "hash") setHash(pull.hash);
+            if (pull.auth === "pass") {
+              setPassword(pull.password);
+              setHash("");
+            }
+          }}
+        />
         <Field label="SHARE TO SPIDER"><input className={control} value={share} onChange={(e) => setShare(e.target.value)} placeholder="Scripts" /></Field>
         <Field label="HOSTS TO TICK"><input className={control} value={hosts} onChange={(e) => setHosts(e.target.value)} placeholder="10.10.10.10 10.10.10.11" spellCheck={false} /></Field>
       </div>

@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Copy } from "lucide-react";
 import { JobList } from "@/components/job-list";
-import { addLoot, clearLoot, getLoot, getLootServer, lootLabel, lootLines, LOOT_KINDS, removeLoot, setLootLocked, setLootPass, sshCrackSteps, sshKeyScript, subscribeLoot, unlinkLoot, type LootItem, type LootKind } from "@/lib/loot";
+import { addLoot, clearLoot, getLoot, getLootServer, HASH_KINDS, isHashKind, lootHashLines, lootLabel, lootLines, lootOptionText, LOOT_KINDS, removeLoot, setLootLocked, setLootPass, sshCrackSteps, sshKeyScript, subscribeLoot, unlinkLoot, type LootItem, type LootKind } from "@/lib/loot";
 import { launchJob } from "@/lib/live-jobs";
 import { getNotes, getNotesServer, subscribeNotes } from "@/lib/notes";
 
@@ -38,7 +38,7 @@ export function LootPick({
         <option value="">Use a saved user, password, or hash</option>
         {items.map((item) => (
           <option key={item.id} value={item.id}>
-            {(item.user || "no user") + " · " + lootLabel(item.kind)}
+            {lootOptionText(item)}
             {item.boxes[0] ? ` · ${boxName(item.boxes[0], notes)}` : ""}
           </option>
         ))}
@@ -100,11 +100,18 @@ function SshCrack({ item }: { item: LootItem }) {
   );
 }
 
-function ListRow({ label, lines, copyId, copied, onCopy }: { label: string; lines: string[]; copyId: string; copied: string; onCopy: (id: string, text: string) => void }) {
+function ListRow({ label, lines, copyId, copied, onCopy, onJump }: { label: string; lines: string[]; copyId: string; copied: string; onCopy: (id: string, text: string) => void; onJump?: () => void }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
       <p className="text-sm text-fg">
-        {label} <span className="text-muted">({lines.length})</span>
+        {onJump ? (
+          <button type="button" onClick={onJump} disabled={lines.length === 0} className="underline decoration-border underline-offset-2 disabled:no-underline disabled:opacity-40">
+            {label}
+          </button>
+        ) : (
+          label
+        )}{" "}
+        <span className="text-muted">({lines.length})</span>
       </p>
       <button type="button" disabled={lines.length === 0} onClick={() => onCopy(copyId, lines.join("\n"))} className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40">
         <Copy className="size-3.5" aria-hidden="true" />
@@ -114,11 +121,22 @@ function ListRow({ label, lines, copyId, copied, onCopy }: { label: string; line
   );
 }
 
+function secretPlaceholder(kind: LootKind): string {
+  if (kind === "nt") return "32 hex, HOST\\user aabbccdd..., or LM:NT";
+  if (kind === "lm") return "32 hex, or user:rid:LM:NT";
+  if (kind === "dcc2") return "DOMAIN/user:$DCC2$10240#user#aabbccdd...";
+  if (kind === "sha512crypt") return "$6$... or user:$6$...";
+  if (kind === "md5crypt") return "$1$... or user:$1$...";
+  return "";
+}
+
 export function LootCard({ focusId = "" }: { focusId?: string }) {
   const items = useSyncExternalStore(subscribeLoot, getLoot, getLootServer);
   const notes = useSyncExternalStore(subscribeNotes, getNotes, getNotesServer);
   const users = lootLines("user");
   const passwords = lootLines("pass");
+  const hashes = lootHashLines();
+  const [highlight, setHighlight] = useState("");
   const [user, setUser] = useState("");
   const [secret, setSecret] = useState("");
   const [kind, setKind] = useState<LootKind>("pass");
@@ -158,6 +176,13 @@ export function LootCard({ focusId = "" }: { focusId?: string }) {
     document.getElementById(`loot-item-${focusId}`)?.scrollIntoView({ block: "center" });
   }, [focusId]);
 
+  function jumpTo(kind: LootKind | "hash") {
+    const item = items.find((row) => (kind === "hash" ? isHashKind(row.kind) : row.kind === kind));
+    if (!item) return;
+    setHighlight(item.id);
+    document.getElementById(`loot-item-${item.id}`)?.scrollIntoView({ block: "center" });
+  }
+
   async function copy(id: string, text: string) {
     try {
       await navigator.clipboard.writeText(text);
@@ -174,7 +199,7 @@ export function LootCard({ focusId = "" }: { focusId?: string }) {
         <p className="font-mono text-xs text-primary">Loot</p>
         <h2 className="text-lg font-semibold">Users, passwords, hashes</h2>
         <p className="mt-1 text-sm text-muted">
-          Write it down once. A box in Notes can be where you found it, or a host it might still work on. Open on a note jumps to that item, including a private key. Hydra can try every saved user and every saved password. Hashcat can take every hash of one type. Reset desk does not delete this list. Clear run log does not either. Remove all loot does.
+          Write it down once. A box in Notes can be where you found it, or a host it might still work on. Open on a note jumps to that item, including a private key. Hydra can try every saved user and every saved password. Hashcat, John, nxc, evil-winrm, impacket, SMB, RDP, and the AD hour can pull a saved hash from FROM LOOT. Reset desk does not delete this list. Clear run log does not either. Remove all loot does.
         </p>
         {items.length > 0 ? (
           <div className="mt-3 flex flex-wrap gap-2">
@@ -208,10 +233,12 @@ export function LootCard({ focusId = "" }: { focusId?: string }) {
         <p className="font-mono text-xs tracking-wide text-muted">SAVED LISTS</p>
         <ListRow label="Users" lines={users} copyId="list-users" copied={copied} onCopy={copy} />
         <ListRow label="Passwords" lines={passwords} copyId="list-passes" copied={copied} onCopy={copy} />
-        {LOOT_KINDS.filter((item) => item.id !== "user" && item.id !== "pass" && item.id !== "sshkey").map((item) => {
-          const lines = lootLines(item.id);
+        <ListRow label="Hashes" lines={hashes} copyId="list-hashes" copied={copied} onCopy={copy} onJump={() => jumpTo("hash")} />
+        <p className="text-sm text-muted">Hashes stay on this list even when none are saved yet. Jump opens the first saved hash. Each one can be pulled from FROM LOOT. The menu shows the user, the kind, and the first eight characters.</p>
+        {HASH_KINDS.map((id) => {
+          const lines = lootLines(id);
           if (lines.length === 0) return null;
-          return <ListRow key={item.id} label={item.label} lines={lines} copyId={`list-${item.id}`} copied={copied} onCopy={copy} />;
+          return <ListRow key={id} label={lootLabel(id)} lines={lines} copyId={`list-${id}`} copied={copied} onCopy={copy} onJump={() => jumpTo(id)} />;
         })}
         {items.some((item) => item.kind === "sshkey") ? (
           <p className="text-sm text-muted">{items.filter((item) => item.kind === "sshkey").length} private keys. Open the entry below to see the key. A key password is in the password list. The key itself is not.</p>
@@ -240,7 +267,7 @@ export function LootCard({ focusId = "" }: { focusId?: string }) {
         ) : (
           <label className="flex flex-col gap-1 text-sm sm:col-span-2">
             <span className="font-mono text-xs tracking-wide text-muted">{lootLabel(kind).toUpperCase()}</span>
-            <input className={control} value={secret} onChange={(event) => setSecret(event.target.value)} spellCheck={false} />
+            <input className={control} value={secret} onChange={(event) => setSecret(event.target.value)} placeholder={secretPlaceholder(kind)} spellCheck={false} />
           </label>
         )}
         {kind === "sshkey" ? (
@@ -282,8 +309,9 @@ export function LootCard({ focusId = "" }: { focusId?: string }) {
         </button>
         {items.length === 0 ? <p className="text-sm text-muted">Nothing saved yet.</p> : null}
         {items.map((item) => (
-          <div key={item.id} id={`loot-item-${item.id}`} className={"rounded-lg bg-bg px-3 py-3" + (focusId === item.id ? " ring-2 ring-primary" : "")}>
-            <p className="text-sm font-semibold">{item.user || "No user"} · {lootLabel(item.kind)}</p>
+          <div key={item.id} id={`loot-item-${item.id}`} className={"rounded-lg bg-bg px-3 py-3" + (focusId === item.id || highlight === item.id ? " ring-2 ring-primary" : "")}>
+            <p className="text-sm font-semibold">{isHashKind(item.kind) ? lootOptionText(item) : `${item.user || "No user"} · ${lootLabel(item.kind)}`}</p>
+            {isHashKind(item.kind) ? <p className="mt-1 text-xs text-primary">Pull this from FROM LOOT in a hash builder. The menu uses this same user, kind, and preview.</p> : null}
             {item.kind === "sshkey" ? (
               <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-xs text-muted">{item.secret}</pre>
             ) : item.secret ? (

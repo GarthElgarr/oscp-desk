@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactN
 import { Copy } from "lucide-react";
 import { ToolRun } from "@/components/hydra-run";
 import { LootPick } from "@/components/loot-card";
+import { lootPull } from "@/lib/loot";
 import { adPlan, type AdInput, type AdMode } from "@/lib/ad-plan";
 import { quoteHydraArg } from "@/lib/hydra-args";
 import { getGlobals, getGlobalsServer, subscribeGlobals } from "@/lib/desk-globals";
@@ -131,16 +132,21 @@ export function AdBuilder() {
               </Field>
             )}
             <LootPick
-              kinds={["user", "pass", "nt"]}
-              onPick={(item) =>
+              kinds={form.mode.startsWith("kb-") ? ["user", "pass"] : ["user", "pass", "nt"]}
+              onPick={(item) => {
+                const pull = lootPull(item, "ad");
+                if (form.mode.startsWith("kb-")) {
+                  set(pull.auth === "pass" ? { user: pull.user || form.user, password: pull.password } : { user: pull.user || form.user });
+                  return;
+                }
                 set(
-                  item.kind === "nt"
-                    ? { user: item.user || form.user, hash: item.secret, password: "", kerberos: false }
-                    : item.kind === "pass"
-                      ? { user: item.user || form.user, password: item.secret, hash: "", kerberos: false }
-                      : { user: item.user || form.user },
-                )
-              }
+                  pull.auth === "hash"
+                    ? { user: pull.user || form.user, hash: pull.hash, password: "", kerberos: false }
+                    : pull.auth === "pass"
+                      ? { user: pull.user || form.user, password: pull.password, hash: "", kerberos: false }
+                      : { user: pull.user || form.user },
+                );
+              }}
             />
           </>
         ) : null}
