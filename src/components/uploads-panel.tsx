@@ -4,6 +4,7 @@ import { listUploadFiles, updateStandardPeas, type UploadsListing } from "@/lib/
 import { transferPlan, transferBundle, transferOsForFile, transferPortWarning, TRANSFER_PRESETS, type TransferClient, type TransferOs } from "@/lib/transfer-plan";
 import { getGlobals, getGlobalsServer, subscribeGlobals } from "@/lib/desk-globals";
 import { deskFetch } from "@/lib/desk-fetch";
+import { refreshTunnelAddress, useTunnelWatch } from "@/lib/tun0-sync";
 import { useGlobalField } from "@/lib/use-global-field";
 import { TransferMenace } from "@/components/transfer-menace";
 
@@ -17,6 +18,7 @@ function formatSize(size: number): string {
 
 export function UploadsPanel() {
   const globals = useSyncExternalStore(subscribeGlobals, getGlobals, getGlobalsServer);
+  useTunnelWatch();
   const [listing, setListing] = useState<UploadsListing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [host, setHost] = useGlobalField(globals.localIp);
@@ -151,7 +153,7 @@ export function UploadsPanel() {
               Upload for file transfer
             </button>
             <input ref={picker} type="file" multiple className="hidden" onChange={(event) => void uploadChosen(event.target.files)} />
-            <button type="button" onClick={() => void load(false)} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-bg px-3 text-sm text-muted">
+            <button type="button" onClick={() => { void refreshTunnelAddress(); void load(false); }} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-bg px-3 text-sm text-muted">
               <RefreshCw className="size-4" aria-hidden="true" />
               Refresh
             </button>
