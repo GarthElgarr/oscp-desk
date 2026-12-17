@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
@@ -8,10 +8,12 @@ import {
   clearConnectionLog,
   clientIp,
   connectionLog,
+  fileHostPostAllowed,
   isLocalFileHostViewer,
   recordConnection,
   serveFileRequest,
 } from "./file-host.server.ts";
+import { readFileHostConfig } from "./uploads.server.ts";
 
 describe("file host index", { concurrency: false }, () => {
   test("a mapped IPv4 prefix is stripped, and only loopback may see the log", () => {
@@ -61,7 +63,9 @@ describe("file host index", { concurrency: false }, () => {
 
   test("local requests render the connection log and remote requests do not", async () => {
     const dir = await mkdtemp(path.join(tmpdir(), "oscp-file-host-"));
+    const configDir = await mkdtemp(path.join(tmpdir(), "oscp-file-host-config-"));
     process.env.OSCP_UPLOADS = dir;
+    process.env.OSCP_FILE_HOST_CONFIG = path.join(configDir, "config.json");
     clearConnectionLog();
     try {
       const empty = await serveFileRequest({
@@ -203,10 +207,17 @@ describe("file host index", { concurrency: false }, () => {
         url: "/",
         remoteAddress: "192.0.2.24",
         userAgent: "nope",
+        host: "127.0.0.1",
+        origin: "http://127.0.0.1",
+        secFetchSite: "same-origin",
+        contentType: "application/x-www-form-urlencoded",
+        contentLength: "10",
+        body: Buffer.from("action=x"),
       });
-      assert.equal(denied.status, 405);
-      assert.equal(denied.body, "GET only");
+      assert.equal(denied.status, 403);
+      assert.equal(denied.body, "Forbidden");
       assert.equal(denied.headers["x-oscp-files"], "1");
+      assert.equal(denied.headers["cache-control"], "no-store");
       assert.equal(connectionLog().length, before);
 
       const bad = await serveFileRequest({
@@ -222,7 +233,294 @@ describe("file host index", { concurrency: false }, () => {
     } finally {
       clearConnectionLog();
       delete process.env.OSCP_UPLOADS;
+      delete process.env.OSCP_FILE_HOST_CONFIG;
       await rm(dir, { recursive: true, force: true });
+      await rm(configDir, { recursive: true, force: true });
+    }
+  });
+
+  test("a custom folder is saved, served, and hidden from remote viewers", async () => {
+    const home = await mkdtemp(path.join(tmpdir(), "oscp-file-host-home-"));
+    const dir = path.join(home, "uploads");
+    const custom = path.join(home, "transfer");
+    const created = path.join(home, "made", "later");
+    process.env.OSCP_UPLOADS = dir;
+    process.env.OSCP_FILE_HOST_CONFIG = path.join(home, "config.json");
+    clearConnectionLog();
+    try {
+      assert.equal(fileHostPostAllowed({ origin: undefined, secFetchSite: undefined, host: "127.0.0.1" }), true);
+      assert.equal(fileHostPostAllowed({ origin: "", secFetchSite: "none", host: "127.0.0.1" }), true);
+      assert.equal(fileHostPostAllowed({ origin: "http://127.0.0.1", secFetchSite: "same-origin", host: "127.0.0.1" }), true);
+      assert.equal(fileHostPostAllowed({ origin: "http://localhost", secFetchSite: "same-origin", host: "localhost:80" }), true);
+      assert.equal(fileHostPostAllowed({ origin: "http://[::1]", secFetchSite: "same-origin", host: "[::1]" }), true);
+      assert.equal(fileHostPostAllowed({ origin: "http://evil.example", secFetchSite: "cross-site", host: "127.0.0.1" }), false);
+      assert.equal(fileHostPostAllowed({ origin: "http://evil.example", secFetchSite: undefined, host: "127.0.0.1" }), false);
+      assert.equal(fileHostPostAllowed({ origin: "http://evil.example", secFetchSite: "same-origin", host: "evil.example" }), false);
+      assert.equal(fileHostPostAllowed({ origin: "http://127.0.0.1", secFetchSite: "cross-site", host: "127.0.0.1" }), false);
+      assert.equal(fileHostPostAllowed({ origin: "http://127.0.0.1", secFetchSite: "same-site", host: "127.0.0.1" }), false);
+      assert.equal(fileHostPostAllowed({ origin: "http://127.0.0.1:81", secFetchSite: "same-origin", host: "127.0.0.1" }), false);
+
+      const relative = await postForm({ action: "set-folder", folder: "tmp/transfer" });
+      assert.equal(relative.status, 400);
+      assert.match(String(relative.body), /absolute path/);
+      assert.equal((await readFileHostConfig()).customFolder, "");
+
+      const nul = await postRaw(Buffer.from("action=set-folder&folder=%2Ftmp%2Fbad%00name"), "application/x-www-form-urlencoded");
+      assert.equal(nul.status, 400);
+      assert.match(String(nul.body), /NUL/);
+      assert.equal((await readFileHostConfig()).customFolder, "");
+
+      const root = await postForm({ action: "set-folder", folder: "/" });
+      assert.equal(root.status, 400);
+      assert.match(String(root.body), /filesystem root/);
+
+      const saved = await postForm({ action: "set-folder", folder: created });
+      assert.equal(saved.status, 303);
+      assert.equal(saved.headers.location, "/");
+      assert.equal(saved.headers["cache-control"], "no-store");
+      const made = await lstat(created);
+      assert.equal(made.isDirectory(), true);
+      assert.equal((await readFileHostConfig()).customFolder, created);
+      const stored = JSON.parse(await readFile(process.env.OSCP_FILE_HOST_CONFIG, "utf8")) as { customFolder: string };
+      assert.equal(stored.customFolder, created);
+
+      const moved = await postForm({ action: "set-folder", folder: custom });
+      assert.equal(moved.status, 303);
+      assert.equal((await readFileHostConfig()).customFolder, custom);
+
+      await writeFile(path.join(dir, "note.txt"), "from-default");
+      await writeFile(path.join(custom, "note.txt"), "from-custom");
+      await writeFile(path.join(custom, "only-custom.txt"), "custom-only");
+      await writeFile(path.join(custom, "a&b.txt"), "amp");
+      const outside = path.join(home, "secret.txt");
+      await writeFile(outside, "secret");
+      await symlink(outside, path.join(custom, "link.txt"));
+      await symlink(home, path.join(custom, "out"));
+
+      const uploaded = await postFiles({ target: "custom" }, [{ name: "dropped.txt", bytes: Buffer.from("uploaded") }]);
+      assert.equal(uploaded.status, 303);
+      assert.equal(await readFile(path.join(custom, "dropped.txt"), "utf8"), "uploaded");
+      await assert.rejects(readFile(path.join(dir, "dropped.txt"), "utf8"));
+
+      const viaCustom = await serveFileRequest({
+        method: "GET",
+        url: "/custom/dropped.txt",
+        remoteAddress: "192.0.2.30",
+        userAgent: "wget",
+      });
+      assert.equal(viaCustom.status, 200);
+      assert.equal(viaCustom.headers["x-oscp-files"], "1");
+      assert.equal(viaCustom.headers["cache-control"], "no-store");
+      assert.equal(Buffer.isBuffer(viaCustom.body) ? viaCustom.body.toString() : "", "uploaded");
+
+      const viaFallback = await serveFileRequest({
+        method: "GET",
+        url: "/dropped.txt",
+        remoteAddress: "192.0.2.31",
+        userAgent: "curl/8.0",
+      });
+      assert.equal(Buffer.isBuffer(viaFallback.body) ? viaFallback.body.toString() : "", "uploaded");
+
+      const collision = await serveFileRequest({
+        method: "GET",
+        url: "/note.txt",
+        remoteAddress: "192.0.2.32",
+        userAgent: "curl/8.0",
+      });
+      assert.equal(Buffer.isBuffer(collision.body) ? collision.body.toString() : "", "from-default");
+      const customNote = await serveFileRequest({
+        method: "GET",
+        url: "/custom/note.txt",
+        remoteAddress: "192.0.2.33",
+        userAgent: "curl/8.0",
+      });
+      assert.equal(Buffer.isBuffer(customNote.body) ? customNote.body.toString() : "", "from-custom");
+
+      const traversal = await serveFileRequest({
+        method: "GET",
+        url: "/custom/../../etc/passwd",
+        remoteAddress: "192.0.2.34",
+        userAgent: "curl/8.0",
+      });
+      assert.equal(traversal.status, 404);
+      const encoded = await serveFileRequest({
+        method: "GET",
+        url: "/custom/%2e%2e/%2e%2e/etc/passwd",
+        remoteAddress: "192.0.2.35",
+        userAgent: "curl/8.0",
+      });
+      assert.equal(encoded.status, 404);
+      const link = await serveFileRequest({
+        method: "GET",
+        url: "/custom/link.txt",
+        remoteAddress: "192.0.2.36",
+        userAgent: "curl/8.0",
+      });
+      assert.equal(link.status, 404);
+      const escaped = await serveFileRequest({
+        method: "GET",
+        url: "/custom/out/secret.txt",
+        remoteAddress: "192.0.2.37",
+        userAgent: "curl/8.0",
+      });
+      assert.equal(escaped.status, 404);
+      assert.equal(await readFile(outside, "utf8"), "secret");
+
+      const again = await postFiles({ target: "custom" }, [{ name: "dropped.txt", bytes: Buffer.from("second") }]);
+      assert.equal(again.status, 400);
+      assert.match(String(again.body), /already in the custom folder/);
+      assert.equal(await readFile(path.join(custom, "dropped.txt"), "utf8"), "uploaded");
+
+      const remote = await serveFileRequest({
+        method: "GET",
+        url: "/",
+        remoteAddress: "192.0.2.38",
+        userAgent: "curl/8.0",
+      });
+      const remoteBody = String(remote.body);
+      assert.equal(remote.status, 200);
+      assert.match(remoteBody, /href="\/note\.txt"/);
+      assert.match(remoteBody, /href="\/custom\/dropped\.txt"/);
+      assert.match(remoteBody, /href="\/custom\/only-custom\.txt"/);
+      assert.match(remoteBody, /href="\/custom\/a%26b\.txt"/);
+      assert.match(remoteBody, />default</);
+      assert.match(remoteBody, />custom</);
+      assert.match(remoteBody, /Kerberos Security/);
+      assert.doesNotMatch(remoteBody, /<form\b/);
+      assert.doesNotMatch(remoteBody, /<input\b/);
+      assert.doesNotMatch(remoteBody, /<h2>Connections<\/h2>/);
+      assert.doesNotMatch(remoteBody, /<h2>Folders<\/h2>/);
+      assert.doesNotMatch(remoteBody, /<h2>Upload<\/h2>/);
+      assert.equal(remoteBody.includes(dir), false);
+      assert.equal(remoteBody.includes(custom), false);
+      assert.equal(remoteBody.includes(home), false);
+      assert.doesNotMatch(remoteBody, /192\.0\.2\.30/);
+      assert.doesNotMatch(remoteBody, /<script\b/i);
+
+      const local = await serveFileRequest({
+        method: "GET",
+        url: "/",
+        remoteAddress: "127.0.0.1",
+        userAgent: "desk",
+      });
+      const localBody = String(local.body);
+      assert.match(localBody, /<h2>Folders<\/h2>/);
+      assert.match(localBody, /<h2>Upload<\/h2>/);
+      assert.match(localBody, /<h2>Connections<\/h2>/);
+      assert.match(localBody, /Save custom folder/);
+      assert.match(localBody, /Clear custom folder/);
+      assert.match(localBody, /type="file"/);
+      assert.match(localBody, new RegExp(escapeRegExp(dir)));
+      assert.match(localBody, new RegExp(escapeRegExp(custom)));
+      assert.match(localBody, /192\.0\.2\.38/);
+      assert.match(localBody, /href="\/custom\/dropped\.txt"/);
+      assert.match(localBody, /Kerberos Security/);
+
+      const blocked = await postForm({ action: "set-folder", folder: path.join(home, "nope") }, { origin: "http://evil.example", secFetchSite: "cross-site" });
+      assert.equal(blocked.status, 403);
+      assert.equal((await readFileHostConfig()).customFolder, custom);
+      const remotePost = await postForm({ action: "clear-folder" }, { remoteAddress: "192.0.2.39", origin: undefined, secFetchSite: undefined });
+      assert.equal(remotePost.status, 403);
+      assert.equal((await readFileHostConfig()).customFolder, custom);
+
+      const cleared = await postForm({ action: "clear-folder" }, { origin: "", secFetchSite: "none", host: "127.0.0.1" });
+      assert.equal(cleared.status, 303);
+      assert.equal((await readFileHostConfig()).customFolder, "");
+      const after = await serveFileRequest({
+        method: "GET",
+        url: "/custom/dropped.txt",
+        remoteAddress: "192.0.2.40",
+        userAgent: "curl/8.0",
+      });
+      assert.equal(after.status, 404);
+      const fallbackGone = await serveFileRequest({
+        method: "GET",
+        url: "/dropped.txt",
+        remoteAddress: "192.0.2.41",
+        userAgent: "curl/8.0",
+      });
+      assert.equal(fallbackGone.status, 404);
+      assert.equal(await readFile(path.join(custom, "dropped.txt"), "utf8"), "uploaded");
+    } finally {
+      clearConnectionLog();
+      delete process.env.OSCP_UPLOADS;
+      delete process.env.OSCP_FILE_HOST_CONFIG;
+      await rm(home, { recursive: true, force: true });
     }
   });
 });
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function postForm(
+  fields: Record<string, string>,
+  over: {
+    remoteAddress?: string;
+    origin?: string;
+    secFetchSite?: string;
+    host?: string;
+  } = {},
+) {
+  const body = Buffer.from(new URLSearchParams(fields).toString());
+  return serveFileRequest({
+    method: "POST",
+    url: "/",
+    remoteAddress: over.remoteAddress ?? "127.0.0.1",
+    userAgent: "desk",
+    host: over.host ?? "127.0.0.1",
+    origin: over.origin === undefined ? "http://127.0.0.1" : over.origin,
+    secFetchSite: over.secFetchSite ?? "same-origin",
+    contentType: "application/x-www-form-urlencoded",
+    contentLength: String(body.byteLength),
+    body,
+  });
+}
+
+function postRaw(body: Buffer, contentType: string) {
+  return serveFileRequest({
+    method: "POST",
+    url: "/",
+    remoteAddress: "127.0.0.1",
+    userAgent: "desk",
+    host: "127.0.0.1",
+    origin: "http://127.0.0.1",
+    secFetchSite: "same-origin",
+    contentType,
+    contentLength: String(body.byteLength),
+    body,
+  });
+}
+
+function postFiles(fields: Record<string, string>, files: { name: string; bytes: Buffer }[]) {
+  const boundary = "----oscpform";
+  const chunks: Buffer[] = [];
+  for (const [name, value] of Object.entries(fields)) {
+    chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`));
+  }
+  chunks.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="action"\r\n\r\nupload\r\n`));
+  for (const file of files) {
+    chunks.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${file.name}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
+      ),
+    );
+    chunks.push(file.bytes);
+    chunks.push(Buffer.from("\r\n"));
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`));
+  const body = Buffer.concat(chunks);
+  return serveFileRequest({
+    method: "POST",
+    url: "/",
+    remoteAddress: "127.0.0.1",
+    userAgent: "desk",
+    host: "127.0.0.1",
+    origin: "http://127.0.0.1",
+    secFetchSite: "same-origin",
+    contentType: `multipart/form-data; boundary=${boundary}`,
+    contentLength: String(body.byteLength),
+    body,
+  });
+}

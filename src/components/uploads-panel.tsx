@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { Copy, RefreshCw } from "lucide-react";
 import { listUploadFiles, updateStandardPeas, type UploadsListing } from "@/lib/uploads";
+import { uploadChoice, uploadChoiceKey } from "@/lib/upload-path";
 import { transferPlan, transferBundle, transferOsForFile, transferPortWarning, TRANSFER_PRESETS, type TransferClient, type TransferOs } from "@/lib/transfer-plan";
 import { getGlobals, getGlobalsServer, subscribeGlobals } from "@/lib/desk-globals";
 import { deskFetch } from "@/lib/desk-fetch";
+import { refreshTunnelAddress, useTunnelWatch } from "@/lib/tun0-sync";
 import { useGlobalField } from "@/lib/use-global-field";
 import { TransferMenace } from "@/components/transfer-menace";
 
@@ -17,6 +19,7 @@ function formatSize(size: number): string {
 
 export function UploadsPanel() {
   const globals = useSyncExternalStore(subscribeGlobals, getGlobals, getGlobalsServer);
+  useTunnelWatch();
   const [listing, setListing] = useState<UploadsListing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [host, setHost] = useGlobalField(globals.localIp);
@@ -27,6 +30,10 @@ export function UploadsPanel() {
   const [client, setClient] = useState<TransferClient>("certutil");
   const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState("");
+  const [customDraft, setCustomDraft] = useState("");
+  const [draftDirty, setDraftDirty] = useState(false);
+  const [uploadTarget, setUploadTarget] = useState<"default" | "custom">("default");
+  const [targetTouched, setTargetTouched] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
 
   async function load(update = false) {
@@ -60,15 +67,42 @@ export function UploadsPanel() {
     setPort(String(listing.hostPort));
   }, [listing, portTouched]);
 
-  const plan = useMemo(() => transferPlan({ host, port, file, os, client }), [host, port, file, os, client]);
-  const bundle = useMemo(() => transferBundle({ host, port, file }), [host, port, file]);
+  useEffect(() => {
+    if (!listing || draftDirty) return;
+    setCustomDraft(listing.customRoot);
+  }, [listing, draftDirty]);
+
+  useEffect(() => {
+    if (!listing || targetTouched) return;
+    setUploadTarget(listing.customRoot ? "custom" : "default");
+  }, [listing, targetTouched]);
+
+  const chosen = uploadChoice(file);
+  const transferFile = chosen?.publicPath ?? "";
+  const plan = useMemo(() => transferPlan({ host, port, file: transferFile, os, client }), [host, port, transferFile, os, client]);
+  const bundle = useMemo(
+    () =>
+      transferBundle({
+        host,
+        port,
+        file: transferFile,
+        smb: chosen?.source === "custom" && listing?.customRoot ? { dir: listing.customRoot, rel: chosen.name } : undefined,
+      }),
+    [host, port, transferFile, chosen?.source, chosen?.name, listing?.customRoot],
+  );
   const ready = !("error" in plan);
 
   async function uploadChosen(list: FileList | null) {
     if (!list?.length) return;
+    if (uploadTarget === "custom" && !listing?.customRoot) {
+      setError("Set a custom folder before uploading into it.");
+      if (picker.current) picker.current.value = "";
+      return;
+    }
     setError(null);
     setBusy("Uploading.");
     const body = new FormData();
+    body.append("target", uploadTarget);
     for (const item of list) body.append("file", item);
     try {
       const response = await deskFetch("/api/upload", { method: "POST", body });
@@ -86,16 +120,63 @@ export function UploadsPanel() {
     }
   }
 
+  async function saveCustomFolder(event: FormEvent) {
+    event.preventDefault();
+    setError(null);
+    setBusy("Saving the custom folder.");
+    const body = new FormData();
+    body.append("action", "set-folder");
+    body.append("folder", customDraft);
+    try {
+      const response = await deskFetch("/api/upload", { method: "POST", body });
+      const text = await response.text();
+      if (!response.ok) {
+        setError(text.trim() || "The custom folder was not saved.");
+        return;
+      }
+      setDraftDirty(false);
+      await load(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The custom folder was not saved.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function clearCustomFolder() {
+    setError(null);
+    setBusy("Clearing the custom folder.");
+    const body = new FormData();
+    body.append("action", "clear-folder");
+    try {
+      const response = await deskFetch("/api/upload", { method: "POST", body });
+      const text = await response.text();
+      if (!response.ok) {
+        setError(text.trim() || "The custom folder was not cleared.");
+        return;
+      }
+      setCustomDraft("");
+      setDraftDirty(false);
+      if (uploadTarget === "custom") setUploadTarget("default");
+      await load(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The custom folder was not cleared.");
+    } finally {
+      setBusy("");
+    }
+  }
+
   async function removeChosen() {
-    if (!file) return;
-    if (!confirm(`Delete ${file} from the uploads folder? Port 80 will stop serving it. A standard file can be fetched again with Update standard files.`)) return;
+    if (!chosen) return;
+    const place = chosen.source === "custom" ? "custom folder" : "uploads folder";
+    if (!confirm(`Delete ${chosen.name} from the ${place}? Port 80 will stop serving it. A standard file can be fetched again with Update standard files.`)) return;
     setError(null);
     setBusy("Deleting.");
     try {
       const response = await deskFetch("/api/upload", {
         method: "DELETE",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: file }),
+        body: JSON.stringify({ name: chosen.name, source: chosen.source }),
       });
       const text = await response.text();
       if (!response.ok) {
@@ -117,7 +198,8 @@ export function UploadsPanel() {
   }
 
   function chooseFile(name: string) {
-    setFile(name);
+    const match = listing?.files.find((item) => item.source === "default" && item.name === name) ?? listing?.files.find((item) => item.name === name);
+    setFile(match ? uploadChoiceKey(match.source, match.name) : uploadChoiceKey("default", name));
     const guessed = transferOsForFile(name);
     if (guessed) pickOs(guessed);
   }
@@ -140,18 +222,65 @@ export function UploadsPanel() {
         <p className="font-mono text-xs text-primary">Transfer</p>
         <h2 className="text-lg font-semibold">Pull a file onto the target</h2>
         <p className="mt-1 text-sm text-muted">
-          Put the file in the uploads folder, or use Upload for file transfer. Port 80 serves that folder, so anyone who can reach this machine on port 80 can download the files. Paste the command on the target. The address is your tun0 address. 127.0.0.1 is this desk, and the target cannot reach it. linpeas, winpeas, accesschk.exe, chisel, and the Ligolo agent are fetched into this folder when it is opened. The tunnel builder uses the names chisel, chisel.exe, agent, and agent.exe. Nothing here is executed.
+          Put the file in the default uploads folder, or set a custom folder and upload into that. Port 80 serves both, so anyone who can reach this machine on port 80 can download the files. Paste the command on the target. The address is your tun0 address. 127.0.0.1 is this desk, and the target cannot reach it. linpeas, winpeas, accesschk.exe, chisel, and the Ligolo agent are fetched into the default folder when it is opened. The tunnel builder uses the names chisel, chisel.exe, agent, and agent.exe. Nothing here is executed.
         </p>
       </div>
       <div className="flex flex-col gap-4 px-4 py-4">
+        <div className="flex flex-col gap-1">
+          <p className="min-w-0 break-all font-mono text-xs text-muted">
+            <span className="text-primary">default</span> {listing ? listing.root : busy || "Reading the default folder. Standard files are added if they are missing."}
+          </p>
+          <p className="min-w-0 break-all font-mono text-xs text-muted">
+            <span className="text-primary">custom</span>{" "}
+            {listing ? listing.customRoot || "Not set. Pick a folder on this machine, such as /tmp/transfer." : "Reading the custom folder."}
+          </p>
+        </div>
+        <form className="flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={(event) => void saveCustomFolder(event)}>
+          <label className="flex min-w-0 flex-1 flex-col gap-1 text-sm">
+            <span className="font-mono text-xs tracking-wide text-muted">CUSTOM FOLDER</span>
+            <input
+              className={control}
+              value={customDraft}
+              onChange={(event) => {
+                setDraftDirty(true);
+                setCustomDraft(event.target.value);
+              }}
+              placeholder="/tmp/transfer"
+              spellCheck={false}
+            />
+          </label>
+          <button type="submit" className="inline-flex min-h-11 items-center rounded-lg border border-primary bg-raised px-3 text-sm text-fg">
+            Save custom folder
+          </button>
+          <button type="button" onClick={() => void clearCustomFolder()} className="inline-flex min-h-11 items-center rounded-lg border border-border bg-bg px-3 text-sm text-muted">
+            Clear custom folder
+          </button>
+        </form>
+        {listing && !listing.customRoot ? (
+          <p className="text-sm text-muted">Set a custom folder above to upload into a folder you choose. The default folder stays the home of the standard files.</p>
+        ) : null}
+        {listing?.customError ? <p className="text-sm text-dead">{listing.customError}</p> : null}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="min-w-0 break-all font-mono text-xs text-muted">{listing ? listing.root : busy || "Reading the folder. Standard files are added if they are missing."}</p>
+          <label className="flex min-w-48 flex-col gap-1 text-sm">
+            <span className="font-mono text-xs tracking-wide text-muted">UPLOAD TO</span>
+            <select
+              className={control}
+              value={uploadTarget}
+              onChange={(event) => {
+                setTargetTouched(true);
+                setUploadTarget(event.target.value === "custom" ? "custom" : "default");
+              }}
+            >
+              <option value="default">Default folder</option>
+              <option value="custom" disabled={!listing?.customRoot}>Custom folder</option>
+            </select>
+          </label>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => picker.current?.click()} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-primary bg-raised px-3 text-sm text-fg">
               Upload for file transfer
             </button>
             <input ref={picker} type="file" multiple className="hidden" onChange={(event) => void uploadChosen(event.target.files)} />
-            <button type="button" onClick={() => void load(false)} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-bg px-3 text-sm text-muted">
+            <button type="button" onClick={() => { void refreshTunnelAddress(); void load(false); }} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-border bg-bg px-3 text-sm text-muted">
               <RefreshCw className="size-4" aria-hidden="true" />
               Refresh
             </button>
@@ -163,8 +292,8 @@ export function UploadsPanel() {
         {listing ? (
           <p className={listing.hostOk ? "text-sm text-alive" : "text-sm text-dead"}>
             {listing.hostOk
-              ? "Port 80 is serving this folder. Anyone who can reach this machine on port 80 can download these files."
-              : `Port 80 is not serving the folder. Start the desk as root, and make sure nothing else is using port 80. ${listing.hostError}`}
+              ? "Port 80 is serving the default folder and the custom folder when one is set. Anyone who can reach this machine on port 80 can download these files."
+              : `Port 80 is not serving the folders. Start the desk as root, and make sure nothing else is using port 80. ${listing.hostError}`}
           </p>
         ) : null}
         {error ? <p className="text-sm text-dead">{error}</p> : null}
@@ -174,11 +303,20 @@ export function UploadsPanel() {
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-sm sm:col-span-2">
             <span className="font-mono text-xs tracking-wide text-muted">FILE</span>
-            <select className={control} value={file} onChange={(event) => chooseFile(event.target.value)}>
+            <select
+              className={control}
+              value={file}
+              onChange={(event) => {
+                const next = event.target.value;
+                setFile(next);
+                const guessed = transferOsForFile(uploadChoice(next)?.name ?? "");
+                if (guessed) pickOs(guessed);
+              }}
+            >
               <option value="">Choose a file</option>
               {listing?.files.map((item) => (
-                <option key={item.name} value={item.name}>
-                  {item.name} ({formatSize(item.size)})
+                <option key={uploadChoiceKey(item.source, item.name)} value={uploadChoiceKey(item.source, item.name)}>
+                  {item.source} · {item.name} ({formatSize(item.size)})
                 </option>
               ))}
             </select>
@@ -191,7 +329,7 @@ export function UploadsPanel() {
             ))}
           </div>
           <div className="sm:col-span-2">
-            <button type="button" onClick={() => void removeChosen()} disabled={!file} className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40">
+            <button type="button" onClick={() => void removeChosen()} disabled={!chosen} className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted disabled:opacity-40">
               Delete this file
             </button>
           </div>

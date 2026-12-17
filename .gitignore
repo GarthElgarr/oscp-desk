@@ -12,5 +12,6 @@ uploads/*
 scans/*
 !scans/README.txt
 data/exam-ledger.json
+data/file-host-config.json
 .DS_Store
 __pycache__/

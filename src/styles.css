@@ -211,7 +211,6 @@
 /* Uploads / file transfer: electric frame, scoped to the panel. */
 .xfer-menace {
   --xfer-cyan: #3df0ff;
-  --xfer-violet: #b46cff;
   --xfer-green: var(--color-alive);
 }
 
@@ -238,7 +237,7 @@
       transparent 46%
     );
   filter: blur(14px);
-  opacity: 0.72;
+  opacity: 0.8;
 }
 
 .xfer-menace::after {
@@ -248,11 +247,23 @@
   inset: -3px;
   z-index: 12;
   border-radius: 0.7rem;
-  opacity: 0.85;
+  opacity: 0.92;
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--color-primary) 55%, transparent),
-    0 0 14px color-mix(in srgb, var(--xfer-cyan) 32%, transparent),
-    0 0 28px color-mix(in srgb, var(--xfer-violet) 16%, transparent);
+    0 0 0 1px color-mix(in srgb, var(--xfer-cyan) 70%, var(--color-primary)),
+    0 0 16px color-mix(in srgb, var(--xfer-cyan) 55%, transparent),
+    0 0 22px color-mix(in srgb, var(--color-primary) 48%, transparent),
+    0 0 28px color-mix(in srgb, var(--xfer-green) 46%, transparent),
+    inset 0 0 12px color-mix(in srgb, var(--xfer-cyan) 18%, transparent);
+}
+
+.xfer-menace > article {
+  padding-bottom: 9.25rem;
+  background-image: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--xfer-cyan) 8%, transparent),
+    color-mix(in srgb, var(--xfer-cyan) 8%, transparent) 9.25rem,
+    transparent 9.25rem
+  );
 }
 
 .xfer-hud {
@@ -270,22 +281,6 @@
     color-mix(in srgb, var(--xfer-cyan) 16%, transparent) 4px
   );
   opacity: 0.28;
-  pointer-events: none;
-}
-
-.xfer-sweep {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 22%;
-  background: linear-gradient(
-    to bottom,
-    transparent,
-    color-mix(in srgb, var(--xfer-cyan) 18%, transparent),
-    transparent
-  );
-  opacity: 0.4;
   pointer-events: none;
 }
 
@@ -449,143 +444,3 @@
   opacity: 0.7;
 }
 
-.xfer-frag {
-  position: absolute;
-  z-index: 1;
-  bottom: 0.45rem;
-  max-height: 8.4rem;
-  margin: 0;
-  overflow: hidden;
-  pointer-events: none;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  line-height: 1.35;
-  color: color-mix(in srgb, var(--xfer-green) 78%, var(--xfer-cyan));
-  text-shadow: 0 0 8px color-mix(in srgb, var(--xfer-cyan) 65%, transparent);
-  background: transparent;
-  white-space: pre;
-  opacity: 0;
-}
-
-.xfer-frag-band-a {
-  left: 0.6rem;
-  width: calc(33.33% - 0.95rem);
-}
-
-.xfer-frag-band-b {
-  left: 33.33%;
-  width: calc(33.33% - 0.7rem);
-}
-
-.xfer-frag-band-c {
-  left: 66.66%;
-  width: calc(33.33% - 0.95rem);
-}
-
-@keyframes xfer-pulse {
-  0%,
-  100% {
-    opacity: 0.55;
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--color-primary) 50%, transparent),
-      0 0 12px color-mix(in srgb, var(--xfer-cyan) 28%, transparent),
-      0 0 26px color-mix(in srgb, var(--xfer-violet) 14%, transparent);
-  }
-  45% {
-    opacity: 1;
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--xfer-cyan) 75%, var(--color-primary)),
-      0 0 18px color-mix(in srgb, var(--xfer-green) 62%, transparent),
-      0 0 34px color-mix(in srgb, var(--xfer-violet) 48%, transparent),
-      inset 0 0 14px color-mix(in srgb, var(--xfer-cyan) 22%, transparent);
-  }
-  70% {
-    opacity: 0.7;
-    box-shadow:
-      0 0 0 1px color-mix(in srgb, var(--xfer-violet) 55%, transparent),
-      0 0 16px color-mix(in srgb, var(--xfer-cyan) 24%, transparent);
-  }
-}
-
-@keyframes xfer-halo {
-  0%,
-  100% {
-    opacity: 0.42;
-  }
-  50% {
-    opacity: 0.88;
-  }
-}
-
-@keyframes xfer-frag {
-  0% {
-    opacity: 0;
-  }
-  14% {
-    opacity: 0.78;
-  }
-  70% {
-    opacity: 0.5;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
-@keyframes xfer-sweep {
-  0% {
-    transform: translateY(-120%);
-  }
-  100% {
-    transform: translateY(480%);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .xfer-menace > article {
-    padding-bottom: 9.25rem;
-    background-image: linear-gradient(
-      to top,
-      color-mix(in srgb, var(--xfer-cyan) 8%, transparent),
-      color-mix(in srgb, var(--xfer-cyan) 8%, transparent) 9.25rem,
-      transparent 9.25rem
-    );
-  }
-
-  .xfer-menace::after {
-    animation: xfer-pulse 2.6s ease-in-out infinite;
-  }
-
-  .xfer-halo {
-    animation: xfer-halo 3.1s ease-in-out infinite;
-  }
-
-  .xfer-sweep {
-    animation: xfer-sweep 7.5s linear infinite;
-  }
-
-  .xfer-frag {
-    animation-name: xfer-frag;
-    animation-timing-function: ease-out;
-    animation-fill-mode: forwards;
-    animation-duration: 2.2s;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .xfer-menace::after,
-  .xfer-halo,
-  .xfer-frag,
-  .xfer-sweep {
-    animation: none;
-  }
-
-  .xfer-frag {
-    opacity: 0;
-  }
-
-  .xfer-band,
-  .xfer-sweep {
-    display: none;
-  }
-}
