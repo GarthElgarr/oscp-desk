@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { deskFetch } from "@/lib/desk-fetch";
 import { getGlobals, getGlobalsServer, setGlobals, subscribeGlobals } from "@/lib/desk-globals";
+import { noteManualLocalIp, refreshTunnelAddress, useTunnelWatch } from "@/lib/tun0-sync";
 import { postExam, type ExamPost } from "@/lib/exam-client";
 import { getExam, getExamServer, setExam, subscribeExam } from "@/lib/exam-lock";
 import { examAttemptLocked, ipInScope, ledgerPristine, type ExamHost, type ExamLedger } from "@/lib/exam-ledger";
@@ -245,6 +246,7 @@ function downloadLedger(ledger: ExamLedger) {
 
 export function GlobalConfig() {
   const globals = useSyncExternalStore(subscribeGlobals, getGlobals, getGlobalsServer);
+  useTunnelWatch();
   const exam = useSyncExternalStore(subscribeExam, getExam, getExamServer);
   const [ledger, setLedger] = useState<ExamLedger | null>(null);
   const [ready, setReady] = useState(false);
@@ -309,10 +311,25 @@ export function GlobalConfig() {
   return (
     <div className="mt-3">
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-mono text-xs tracking-wide text-muted">LOCAL IP</span>
-          <input className={control} value={globals.localIp} onChange={(event) => setGlobals({ localIp: event.target.value })} placeholder="10.10.14.5" inputMode="decimal" spellCheck={false} />
-        </label>
+        <div className="flex flex-col gap-1 text-sm">
+          <span className="flex items-center justify-between gap-2">
+            <span className="font-mono text-xs tracking-wide text-muted">LOCAL IP</span>
+            <button type="button" onClick={() => void refreshTunnelAddress({ force: true })} className="inline-flex min-h-8 items-center rounded border border-border px-2 font-mono text-[11px] tracking-wide text-primary">
+              Detect tun0
+            </button>
+          </span>
+          <input
+            className={control}
+            value={globals.localIp}
+            onChange={(event) => {
+              noteManualLocalIp();
+              setGlobals({ localIp: event.target.value });
+            }}
+            placeholder="10.10.14.5"
+            inputMode="decimal"
+            spellCheck={false}
+          />
+        </div>
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-mono text-xs tracking-wide text-muted">INTERFACE</span>
           <input className={control} value={globals.iface} onChange={(event) => setGlobals({ iface: event.target.value })} placeholder="tun0" spellCheck={false} />
@@ -328,7 +345,7 @@ export function GlobalConfig() {
         </div>
       </div>
       <p className="mt-2 text-sm text-muted">
-        These fill nmap, UDP, hydra, nxc, impacket, wfuzz, SNMP, WinRM, msfvenom, the tunnel, uploads, and Penelope until you edit that box. Editing a box does not change these. Reverse shells opens the local copy of revshells, with your local IP filled in.
+        These fill nmap, UDP, hydra, nxc, impacket, wfuzz, SNMP, WinRM, msfvenom, the tunnel, uploads, and Penelope until you edit that box. Editing a box does not change these. Detect tun0 reads the live tunnel address. A value typed here stays until that address changes. Reverse shells opens the local copy of revshells, with your local IP filled in.
       </p>
       <div className="mt-3 rounded-lg border border-border bg-bg px-3 py-3">
         {problem ? (

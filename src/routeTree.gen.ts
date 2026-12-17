@@ -26,6 +26,7 @@ import { Route as ApiRunRouteImport } from './routes/api/run'
 import { Route as ApiSearchsploitRouteImport } from './routes/api/searchsploit'
 import { Route as ApiSnmpRouteImport } from './routes/api/snmp'
 import { Route as ApiSuggestRouteImport } from './routes/api/suggest'
+import { Route as ApiTun0RouteImport } from './routes/api/tun0'
 import { Route as ApiUdpRouteImport } from './routes/api/udp'
 import { Route as ApiUploadRouteImport } from './routes/api/upload'
 import { Route as ApiWfuzzRouteImport } from './routes/api/wfuzz'
@@ -117,6 +118,11 @@ const ApiSuggestRoute = ApiSuggestRouteImport.update({
   path: '/api/suggest',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiTun0Route = ApiTun0RouteImport.update({
+  id: '/api/tun0',
+  path: '/api/tun0',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiUdpRoute = ApiUdpRouteImport.update({
   id: '/api/udp',
   path: '/api/udp',
@@ -161,6 +167,7 @@ export interface FileRoutesByFullPath {
   '/api/searchsploit': typeof ApiSearchsploitRoute
   '/api/snmp': typeof ApiSnmpRoute
   '/api/suggest': typeof ApiSuggestRoute
+  '/api/tun0': typeof ApiTun0Route
   '/api/udp': typeof ApiUdpRoute
   '/api/upload': typeof ApiUploadRoute
   '/api/wfuzz': typeof ApiWfuzzRoute
@@ -185,6 +192,7 @@ export interface FileRoutesByTo {
   '/api/searchsploit': typeof ApiSearchsploitRoute
   '/api/snmp': typeof ApiSnmpRoute
   '/api/suggest': typeof ApiSuggestRoute
+  '/api/tun0': typeof ApiTun0Route
   '/api/udp': typeof ApiUdpRoute
   '/api/upload': typeof ApiUploadRoute
   '/api/wfuzz': typeof ApiWfuzzRoute
@@ -210,6 +218,7 @@ export interface FileRoutesById {
   '/api/searchsploit': typeof ApiSearchsploitRoute
   '/api/snmp': typeof ApiSnmpRoute
   '/api/suggest': typeof ApiSuggestRoute
+  '/api/tun0': typeof ApiTun0Route
   '/api/udp': typeof ApiUdpRoute
   '/api/upload': typeof ApiUploadRoute
   '/api/wfuzz': typeof ApiWfuzzRoute
@@ -236,6 +245,7 @@ export interface FileRouteTypes {
     | '/api/searchsploit'
     | '/api/snmp'
     | '/api/suggest'
+    | '/api/tun0'
     | '/api/udp'
     | '/api/upload'
     | '/api/wfuzz'
@@ -260,6 +270,7 @@ export interface FileRouteTypes {
     | '/api/searchsploit'
     | '/api/snmp'
     | '/api/suggest'
+    | '/api/tun0'
     | '/api/udp'
     | '/api/upload'
     | '/api/wfuzz'
@@ -284,6 +295,7 @@ export interface FileRouteTypes {
     | '/api/searchsploit'
     | '/api/snmp'
     | '/api/suggest'
+    | '/api/tun0'
     | '/api/udp'
     | '/api/upload'
     | '/api/wfuzz'
@@ -309,6 +321,7 @@ export interface RootRouteChildren {
   ApiSearchsploitRoute: typeof ApiSearchsploitRoute
   ApiSnmpRoute: typeof ApiSnmpRoute
   ApiSuggestRoute: typeof ApiSuggestRoute
+  ApiTun0Route: typeof ApiTun0Route
   ApiUdpRoute: typeof ApiUdpRoute
   ApiUploadRoute: typeof ApiUploadRoute
   ApiWfuzzRoute: typeof ApiWfuzzRoute
@@ -437,6 +450,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiSuggestRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/tun0': {
+      id: '/api/tun0'
+      path: '/api/tun0'
+      fullPath: '/api/tun0'
+      preLoaderRoute: typeof ApiTun0RouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/udp': {
       id: '/api/udp'
       path: '/api/udp'
@@ -493,6 +513,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiSearchsploitRoute: ApiSearchsploitRoute,
   ApiSnmpRoute: ApiSnmpRoute,
   ApiSuggestRoute: ApiSuggestRoute,
+  ApiTun0Route: ApiTun0Route,
   ApiUdpRoute: ApiUdpRoute,
   ApiUploadRoute: ApiUploadRoute,
   ApiWfuzzRoute: ApiWfuzzRoute,
