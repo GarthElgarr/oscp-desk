@@ -4,6 +4,7 @@ import { ToolRun } from "@/components/hydra-run";
 import { impacketPlan, impacketRunBody, type ImpacketInput, type ImpacketMode } from "@/lib/impacket-plan";
 import { quoteHydraArg } from "@/lib/hydra-args";
 import { LootPick } from "@/components/loot-card";
+import { lootPull } from "@/lib/loot";
 import { getGlobals, getGlobalsServer, subscribeGlobals } from "@/lib/desk-globals";
 import { getExam, getExamServer, relayBlock, subscribeExam } from "@/lib/exam-lock";
 
@@ -157,15 +158,16 @@ export function ImpacketBuilder() {
             </Field>
             <LootPick
               kinds={["user", "pass", "nt"]}
-              onPick={(item) =>
+              onPick={(item) => {
+                const pull = lootPull(item, "impacket");
                 set(
-                  item.kind === "nt"
-                    ? { user: item.user || form.user, hash: item.secret, password: "", kerberos: false }
-                    : item.kind === "pass"
-                      ? { user: item.user || form.user, password: item.secret, hash: "", kerberos: false }
-                      : { user: item.user || form.user },
-                )
-              }
+                  pull.auth === "hash"
+                    ? { user: pull.user || form.user, hash: pull.hash, password: "", kerberos: false }
+                    : pull.auth === "pass"
+                      ? { user: pull.user || form.user, password: pull.password, hash: "", kerberos: false }
+                      : { user: pull.user || form.user },
+                );
+              }}
             />
           </>
         ) : null}
@@ -251,6 +253,13 @@ export function ImpacketBuilder() {
             <Field label="NT HASH" hint="krbtgt for golden. The service account for silver.">
               <input className={control} value={form.hash} onChange={(event) => set({ hash: event.target.value })} spellCheck={false} />
             </Field>
+            <LootPick
+              kinds={["nt"]}
+              onPick={(item) => {
+                const pull = lootPull(item, "impacket");
+                set({ user: pull.user || form.user, hash: pull.hash, password: "", kerberos: false });
+              }}
+            />
             <Field label="DOMAIN SID">
               <input className={control} value={form.sid} onChange={(event) => set({ sid: event.target.value })} placeholder="S-1-5-21-1-2-3" spellCheck={false} />
             </Field>

@@ -3,6 +3,7 @@ export const LOOT_KINDS = [
   { id: "pass", label: "Password" },
   { id: "nt", label: "NT hash" },
   { id: "lm", label: "LM hash" },
+  { id: "dcc2", label: "DCC2 / MSCash2" },
   { id: "netntlmv2", label: "NetNTLMv2" },
   { id: "asrep", label: "AS-REP" },
   { id: "tgs", label: "Kerberos TGS" },
@@ -10,16 +11,26 @@ export const LOOT_KINDS = [
   { id: "sha1", label: "SHA1" },
   { id: "sha256", label: "SHA256" },
   { id: "sha512", label: "SHA512" },
+  { id: "sha512crypt", label: "sha512crypt" },
+  { id: "md5crypt", label: "md5crypt" },
   { id: "bcrypt", label: "bcrypt" },
   { id: "sshkey", label: "SSH private key" },
 ] as const;
 
 export type LootKind = (typeof LOOT_KINDS)[number]["id"];
 
+/** Hash kinds a cracker or a pass-the-hash tool can take. Users, passwords, and keys are not hashes. */
+export const HASH_KINDS: LootKind[] = LOOT_KINDS.filter((item) => item.id !== "user" && item.id !== "pass" && item.id !== "sshkey").map((item) => item.id);
+
+export function isHashKind(kind: LootKind): boolean {
+  return HASH_KINDS.includes(kind);
+}
+
 /** Hashcat mode for a hash the cracker can take. Users and passwords are not modes. */
 export const LOOT_HASHCAT: Partial<Record<LootKind, string>> = {
   nt: "1000",
   lm: "3000",
+  dcc2: "2100",
   netntlmv2: "5600",
   asrep: "18200",
   tgs: "13100",
@@ -27,7 +38,26 @@ export const LOOT_HASHCAT: Partial<Record<LootKind, string>> = {
   sha1: "100",
   sha256: "1400",
   sha512: "1700",
+  sha512crypt: "1800",
+  md5crypt: "500",
   bcrypt: "3200",
+};
+
+/** John --format for the same saved hash. */
+export const LOOT_JOHN: Partial<Record<LootKind, string>> = {
+  nt: "NT",
+  lm: "LM",
+  dcc2: "mscash2",
+  netntlmv2: "netntlmv2",
+  asrep: "krb5asrep",
+  tgs: "krb5tgs",
+  md5: "raw-md5",
+  sha1: "raw-sha1",
+  sha256: "raw-sha256",
+  sha512: "raw-sha512",
+  sha512crypt: "sha512crypt",
+  md5crypt: "md5crypt",
+  bcrypt: "bcrypt",
 };
 
 export type LootItem = {
@@ -100,12 +130,60 @@ function save(next: LootItem[]) {
   emit();
 }
 
+const USER_NAME = /^[A-Za-z0-9][A-Za-z0-9._$@-]{0,64}$/;
+const SHA512CRYPT = /^\$6\$(?:rounds=\d{1,9}\$)?[./0-9A-Za-z]{1,16}\$[./0-9A-Za-z]{86}$/;
+const MD5CRYPT = /^\$1\$[./0-9A-Za-z]{0,8}\$[./0-9A-Za-z]{22}$/;
+const DCC2 = /^\$DCC2\$\d{1,9}#[^#\s]{1,128}#[0-9a-fA-F]{32}$/;
+
+function accountName(raw: string): string {
+  const tail = raw.trim().split(/[\\/]/).pop() ?? "";
+  return USER_NAME.test(tail) ? tail : "";
+}
+
+function normalizeDcc(value: string): string {
+  return value.trim().replace(/^\$dcc2\$/i, "$DCC2$");
+}
+
 function splitWindowsHash(secret: string): { user: string; lm: string; nt: string } | null {
   const pair = secret.match(/^([0-9a-fA-F]{32}):([0-9a-fA-F]{32})$/);
   if (pair) return { user: "", lm: pair[1], nt: pair[2] };
   const dump = secret.match(/^([^:\r\n]+):\d+:([0-9a-fA-F]{32}):([0-9a-fA-F]{32})(?::|$)/);
   if (dump) return { user: dump[1], lm: dump[2], nt: dump[3] };
   return null;
+}
+
+/** Pull a username and the hash out of a pasted tool line. The typed user wins when it is already filled in. */
+export function parseLootPaste(raw: string, kind: LootKind): { user: string; secret: string; kind: LootKind } {
+  const secret = kind === "user" ? "" : raw.replace(/\r\n/g, "\n").trim();
+  if (kind === "user" || kind === "sshkey") return { user: "", secret, kind };
+
+  const lsassyPair = secret.match(/^([A-Za-z0-9][A-Za-z0-9.-]{0,80})\\([A-Za-z0-9][A-Za-z0-9._$@-]{0,64})[ \t]+([0-9a-fA-F]{32}):([0-9a-fA-F]{32})$/);
+  if (lsassyPair) {
+    const next = kind === "lm" ? "lm" : "nt";
+    return { user: lsassyPair[2], secret: next === "lm" ? lsassyPair[3] : lsassyPair[4], kind: next };
+  }
+  const lsassy = secret.match(/^([A-Za-z0-9][A-Za-z0-9.-]{0,80})\\([A-Za-z0-9][A-Za-z0-9._$@-]{0,64})[ \t]+([0-9a-fA-F]{32})$/);
+  if (lsassy) return { user: lsassy[2], secret: lsassy[3], kind: "nt" };
+
+  const dccNamed = secret.match(/^(?:([A-Za-z0-9][A-Za-z0-9.-]{0,80})\/)?([A-Za-z0-9][A-Za-z0-9._$@-]{0,64}):(\$DCC2\$\S+)$/i);
+  if (dccNamed) return { user: dccNamed[2], secret: normalizeDcc(dccNamed[3]), kind: "dcc2" };
+  if (/^\$DCC2\$/i.test(secret)) return { user: "", secret: normalizeDcc(secret), kind: "dcc2" };
+
+  const shadow = secret.match(/^([^:\s]+):(\$(6|1)\$.+)$/);
+  if (shadow) {
+    const body = shadow[2].split(":")[0] ?? shadow[2];
+    const cryptKind = shadow[3] === "6" ? "sha512crypt" : "md5crypt";
+    if ((cryptKind === "sha512crypt" ? SHA512CRYPT : MD5CRYPT).test(body)) return { user: shadow[1], secret: body, kind: cryptKind };
+  }
+  if (SHA512CRYPT.test(secret)) return { user: "", secret, kind: "sha512crypt" };
+  if (MD5CRYPT.test(secret)) return { user: "", secret, kind: "md5crypt" };
+
+  const split = splitWindowsHash(secret);
+  if (split) {
+    const next = kind === "lm" ? "lm" : "nt";
+    return { user: split.user, secret: next === "lm" ? split.lm : split.nt, kind: next };
+  }
+  return { user: "", secret, kind };
 }
 
 function secretOk(kind: LootKind, secret: string): string | null {
@@ -118,6 +196,9 @@ function secretOk(kind: LootKind, secret: string): string | null {
   if (kind === "sha256") return /^[0-9a-fA-F]{64}$/.test(secret) ? null : "SHA256 is 64 hex characters.";
   if (kind === "sha512") return /^[0-9a-fA-F]{128}$/.test(secret) ? null : "SHA512 is 128 hex characters.";
   if (kind === "bcrypt") return /^\$2[aby]\$/.test(secret) && secret.length <= 80 ? null : "bcrypt starts with $2a$, $2b$, or $2y$.";
+  if (kind === "dcc2") return DCC2.test(secret) ? null : "DCC2 starts with $DCC2$, then the rounds, the name, and 32 hex characters.";
+  if (kind === "sha512crypt") return SHA512CRYPT.test(secret) ? null : "sha512crypt starts with $6$.";
+  if (kind === "md5crypt") return MD5CRYPT.test(secret) ? null : "md5crypt starts with $1$.";
   if (kind === "netntlmv2") return secret.includes("::") && secret.length >= 20 && secret.length <= 2000 ? null : "NetNTLMv2 is the whole line, with the double colon.";
   if (kind === "asrep") return /krb5asrep/i.test(secret) && secret.length <= 2000 ? null : "AS-REP is the hashcat line, the one containing krb5asrep.";
   if (kind === "tgs") return /krb5tgs/i.test(secret) && secret.length <= 2000 ? null : "A TGS is the hashcat line, the one containing krb5tgs.";
@@ -154,6 +235,82 @@ export function lootLabel(kind: LootKind): string {
   return LOOT_KINDS.find((item) => item.id === kind)?.label ?? kind;
 }
 
+/** First eight characters of a hash, then an ellipsis when the rest is still there. */
+export function lootPreview(secret: string): string {
+  const trimmed = secret.trim();
+  if (!trimmed) return "";
+  return trimmed.length > 8 ? `${trimmed.slice(0, 8)}…` : trimmed;
+}
+
+/** Dropdown text: user, kind, and a short hash so two hashes for one user stay distinct. */
+export function lootOptionText(item: { user: string; kind: LootKind; secret: string }): string {
+  const who = item.user || "no user";
+  const label = lootLabel(item.kind);
+  if (!isHashKind(item.kind) || !item.secret) return `${who} · ${label}`;
+  return `${who} · ${label} · ${lootPreview(item.secret)}`;
+}
+
+/** The line John wants. Hashcat keeps the stored secret, which has no username in front. */
+export function johnHashLine(item: { user: string; kind: LootKind; secret: string }): string {
+  const secret = item.secret.trim();
+  const who = item.user.trim();
+  if (item.kind === "nt") {
+    const hex = secret.toLowerCase();
+    return who ? `${who}:$NT$${hex}` : `$NT$${hex}`;
+  }
+  if (item.kind === "lm") {
+    const hex = secret.toLowerCase();
+    return who ? `${who}:${hex}` : hex;
+  }
+  if (item.kind === "md5" || item.kind === "sha1" || item.kind === "sha256" || item.kind === "sha512") return secret.toLowerCase();
+  if ((item.kind === "sha512crypt" || item.kind === "md5crypt" || item.kind === "bcrypt") && who && !secret.startsWith(`${who}:`)) return `${who}:${secret}`;
+  return secret;
+}
+
+export type LootPullTarget = "winrm" | "nxc" | "impacket" | "ad" | "hashcat" | "john" | "adhour" | "identify" | "smb" | "rdp";
+
+export type LootPull = {
+  user: string;
+  password: string;
+  hash: string;
+  auth: "" | "pass" | "hash" | "key";
+  kerberos: false;
+  hashcatMode: string;
+  johnFormat: string;
+  johnJob: "" | "hash" | "ssh";
+  johnLine: string;
+  pasted: string;
+};
+
+/** What a builder fills in when a saved row is picked. An NT hash switches auth to hash and clears the password. */
+export function lootPull(item: Pick<LootItem, "user" | "kind" | "secret">, target: LootPullTarget): LootPull {
+  const base: LootPull = {
+    user: item.user,
+    password: "",
+    hash: "",
+    auth: "",
+    kerberos: false,
+    hashcatMode: LOOT_HASHCAT[item.kind] ?? "",
+    johnFormat: LOOT_JOHN[item.kind] ?? "",
+    johnJob: "",
+    johnLine: "",
+    pasted: item.secret,
+  };
+  if (item.kind === "sshkey") return { ...base, auth: "key", johnJob: "ssh", pasted: "" };
+  if (item.kind === "user") return base;
+  if (item.kind === "pass") return { ...base, password: item.secret, auth: "pass" };
+  const line = johnHashLine(item);
+  const passable = item.kind === "nt";
+  return {
+    ...base,
+    hash: passable ? item.secret : "",
+    auth: passable ? "hash" : "",
+    johnJob: "hash",
+    johnLine: line,
+    pasted: target === "john" ? line : item.secret,
+  };
+}
+
 /** Every saved username, password, or hash of one type. Duplicates are dropped. */
 export function lootLines(kind: "user" | "pass" | LootKind): string[] {
   const rows = getLoot();
@@ -171,27 +328,33 @@ export function lootLines(kind: "user" | "pass" | LootKind): string[] {
   return [...found];
 }
 
+/** Every saved hash, of every crackable kind. Duplicates are dropped. Passwords and keys are not included. */
+export function lootHashLines(): string[] {
+  const found = new Set<string>();
+  for (const item of getLoot()) if (isHashKind(item.kind) && item.secret) found.add(item.secret);
+  return [...found];
+}
+
 export function addLoot(input: { user: string; secret: string; kind: LootKind; note: string; boxes?: string[]; pass?: string; locked?: boolean }): { error: string } | null {
   let user = input.user.trim();
-  let secret = input.kind === "user" ? "" : input.secret.replace(/\r\n/g, "\n").trim();
-  const pass = input.kind === "sshkey" ? (input.pass ?? "").trim() : "";
-  const locked = input.kind === "sshkey" && input.locked === true;
-  if (input.kind === "nt" || input.kind === "lm") {
-    const split = splitWindowsHash(secret);
-    if (split) {
-      secret = input.kind === "lm" ? split.lm : split.nt;
-      if (!user && /^[A-Za-z0-9][A-Za-z0-9._$@-]{0,64}$/.test(split.user)) user = split.user;
-    }
+  const parsed = parseLootPaste(input.secret, input.kind);
+  const secret = parsed.secret;
+  const kind = parsed.kind;
+  const pass = kind === "sshkey" ? (input.pass ?? "").trim() : "";
+  const locked = kind === "sshkey" && input.locked === true;
+  if (!user) {
+    const found = accountName(parsed.user);
+    if (found) user = found;
   }
   const note = input.note.trim().slice(0, 80);
-  if (input.kind === "user" && !/^[A-Za-z0-9][A-Za-z0-9._$@-]{0,64}$/.test(user)) return { error: "The user is the account name." };
-  if (user && !/^[A-Za-z0-9][A-Za-z0-9._$@-]{0,64}$/.test(user)) return { error: "The user is the account name, or leave it empty." };
-  const bad = secretOk(input.kind, secret);
+  if (kind === "user" && !USER_NAME.test(user)) return { error: "The user is the account name." };
+  if (user && !USER_NAME.test(user)) return { error: "The user is the account name, or leave it empty." };
+  const bad = secretOk(kind, secret);
   if (bad) return { error: bad };
   if (pass.length > 128 || /[\r\n\0]/.test(pass)) return { error: "The key password is one line, or leave it empty." };
   ensure();
   const boxes = (input.boxes ?? []).filter((id) => typeof id === "string").slice(0, 12);
-  save([{ id: `loot-${Date.now().toString(36)}-${seq++}`, user, secret, kind: input.kind, note, boxes, pass, locked }, ...getLoot()]);
+  save([{ id: `loot-${Date.now().toString(36)}-${seq++}`, user, secret, kind, note, boxes, pass, locked }, ...getLoot()]);
   return null;
 }
 

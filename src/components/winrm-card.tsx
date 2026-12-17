@@ -2,6 +2,7 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import { Copy } from "lucide-react";
 import { winrmPlan } from "@/lib/winrm-plan";
 import { LootPick } from "@/components/loot-card";
+import { lootPull } from "@/lib/loot";
 import { getGlobals, getGlobalsServer, subscribeGlobals } from "@/lib/desk-globals";
 import { useGlobalField } from "@/lib/use-global-field";
 
@@ -61,10 +62,14 @@ export function WinrmCard() {
         <LootPick
           kinds={["user", "pass", "nt"]}
           onPick={(item) => {
-            if (item.user) setUser(item.user);
-            if (item.kind === "pass" || item.kind === "nt") {
-              setSecret(item.secret);
-              setMode(item.kind === "nt" ? "hash" : "pass");
+            const pull = lootPull(item, "winrm");
+            if (pull.user) setUser(pull.user);
+            if (pull.auth === "hash") {
+              setSecret(pull.hash);
+              setMode("hash");
+            } else if (pull.auth === "pass") {
+              setSecret(pull.password);
+              setMode("pass");
             }
           }}
         />

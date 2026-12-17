@@ -16,7 +16,8 @@ import { FfufBuilder, DirBuilder, SmbBuilder, BofBuilder, SqliBuilder, AdHourBui
 import { SnmpBuilder } from "@/components/snmp-builder";
 import { MailCard } from "@/components/mail-card";
 import { LootPick } from "@/components/loot-card";
-import { getLoot, getLootServer, lootLines, LOOT_HASHCAT, subscribeLoot, type LootKind } from "@/lib/loot";
+import { getLoot, getLootServer, HASH_KINDS, lootLines, lootPull, LOOT_HASHCAT, subscribeLoot, type LootKind } from "@/lib/loot";
+import { rdpPlan } from "@/lib/rdp-plan";
 import { getGlobals, getGlobalsServer, subscribeGlobals } from "@/lib/desk-globals";
 import { getExam, getExamServer, subscribeExam } from "@/lib/exam-lock";
 import { nxcGuard, nxcInputError, nxcTarget, nxcUnknownFlag } from "@/lib/nxc-plan";
@@ -245,6 +246,13 @@ const HASH_MODES: { id: string; label: string; file: string; hint: string; note:
     file: "lm.txt",
     hint: "32 hex. Often ends in aad3b435b51404ee, which is an empty half.",
     note: "LM is weak. If the second half is the empty value, you only have seven characters.",
+  },
+  {
+    id: "2100",
+    label: "2100 DCC2 / MSCash2",
+    file: "dcc2.txt",
+    hint: "$DCC2$10240#user#aabbccdd...",
+    note: "A cached logon from nxc --lsa. Not an NT hash. You cannot pass it with -H.",
   },
   {
     id: "5600",
@@ -620,11 +628,11 @@ function HashcatBuilder() {
       <LootPick
         kinds={Object.keys(LOOT_HASHCAT) as LootKind[]}
         onPick={(item) => {
-          const modeId = LOOT_HASHCAT[item.kind];
-          if (!modeId) return;
+          const pull = lootPull(item, "hashcat");
+          if (!pull.hashcatMode) return;
           setSource("paste");
-          setPasted(item.secret);
-          setMode(modeId);
+          setPasted(pull.pasted);
+          setMode(pull.hashcatMode);
         }}
       />
       {attack === "wordlist" || attack === "rules" ? (
@@ -757,7 +765,7 @@ const JOHN_JOBS: JohnJob[] = [
     fields: [{ key: "hash", label: "Hash file", initial: "hashes.txt" }],
     convert: () => "",
     hashName: "hashes.txt",
-    note: "No password hashes loaded means the line is still the raw file, or the hash field is x.",
+    note: "No password hashes loaded means the line is still the raw file, or the hash field is x. A saved hash from loot is written into this file when you run.",
   },
   {
     id: "ssh",
@@ -847,14 +855,20 @@ const JOHN_JOBS: JohnJob[] = [
 const JOHN_FORMATS = [
   { id: "", label: "Let John decide" },
   { id: "NT", label: "NT (NTLM)" },
+  { id: "LM", label: "LM" },
   { id: "netntlmv2", label: "netntlmv2" },
   { id: "krb5tgs", label: "krb5tgs" },
   { id: "krb5asrep", label: "krb5asrep" },
+  { id: "mscash2", label: "mscash2 (DCC2)" },
   { id: "bcrypt", label: "bcrypt" },
   { id: "sha512crypt", label: "sha512crypt ($6$)" },
   { id: "yescrypt", label: "yescrypt ($y$)" },
   { id: "md5crypt", label: "md5crypt ($1$)" },
   { id: "sha256crypt", label: "sha256crypt ($5$)" },
+  { id: "raw-md5", label: "raw-md5" },
+  { id: "raw-sha1", label: "raw-sha1" },
+  { id: "raw-sha256", label: "raw-sha256" },
+  { id: "raw-sha512", label: "raw-sha512" },
 ];
 
 function JohnBuilder() {
@@ -873,19 +887,26 @@ function JohnBuilder() {
   const [johnSession, setJohnSession] = useState("");
   const [incremental, setIncremental] = useState("ASCII");
   const [johnMask, setJohnMask] = useState("");
+  const [hashSource, setHashSource] = useState<"file" | "paste">("file");
+  const [pasted, setPasted] = useState("");
 
   const job = JOHN_JOBS.find((j) => j.id === jobId) ?? JOHN_JOBS[0];
   const wordlist = list === "custom" ? cleanPath(customList) : list;
+  const pastedLine = pasted.replace(/[\r\n]/g, "").trim();
+  const pasteMode = job.id === "hash" && hashSource === "paste";
+  const pasteOk = !pasteMode || (pastedLine.length > 0 && pastedLine.length <= 4000 && !/['"\\;&|`]/.test(pastedLine));
   const readyFiles = job.fields.every((field) => cleanPath(files[field.key] || ""));
   const potBad = pot.trim() !== "" && !outputBasename(pot.trim());
-  const ready = readyFiles && !potBad && (attack === "show" || attack === "single" || attack === "incremental" || Boolean(wordlist));
+  const ready = readyFiles && pasteOk && !potBad && (attack === "show" || attack === "single" || attack === "incremental" || Boolean(wordlist));
 
   let command = "";
   const johnSteps: Array<
+    | { kind: "write"; name: string; text: string }
     | { kind: "exec"; bin: string; args: string[] }
     | { kind: "exec-to-file"; bin: string; args: string[]; name: string }
   > = [];
   const johnQuick: Array<
+    | { kind: "write"; name: string; text: string }
     | { kind: "exec"; bin: string; args: string[] }
     | { kind: "exec-to-file"; bin: string; args: string[]; name: string }
   > = [];
@@ -893,6 +914,10 @@ function JohnBuilder() {
     const named: Record<string, string> = {};
     for (const field of job.fields) named[field.key] = cleanPath(files[field.key] || "");
     const target = job.id === "hash" ? named.hash : job.hashName;
+    if (pasteMode) {
+      johnSteps.push({ kind: "write", name: target, text: `${pastedLine}\n` });
+      johnQuick.push({ kind: "write", name: target, text: `${pastedLine}\n` });
+    }
     const convert = job.convert(named);
     if (job.id === "ssh") johnSteps.push({ kind: "exec-to-file", bin: "ssh2john", args: [named.key], name: job.hashName });
     if (job.id === "unshadow") johnSteps.push({ kind: "exec-to-file", bin: "unshadow", args: [named.passwd, named.shadow], name: job.hashName });
@@ -932,7 +957,8 @@ function JohnBuilder() {
     const extraText = extraArgs.map(quoteHydraArg).join(" ");
     const crackLine = ["john", ...crack.map(quoteHydraArg), ...(extraText ? [extraText] : [])].join(" ");
     const showLine = attack === "show" ? "" : `\njohn${format ? ` --format=${format}` : ""} --show ${target}`;
-    command = [convert, crackLine].filter(Boolean).join("\n") + showLine;
+    const writeLine = pasteMode ? `printf '%s\\n' ${bashSingle(pastedLine)} > ${target}` : "";
+    command = [writeLine, convert, crackLine].filter(Boolean).join("\n") + showLine;
     for (const step of johnSteps) {
       if (step.kind === "exec-to-file") johnQuick.push(step);
     }
@@ -1027,15 +1053,36 @@ function JohnBuilder() {
           />
         </Field>
       ))}
-      {job.id === "ssh" ? (
-        <LootPick
-          kinds={["sshkey"]}
-          onPick={() => {
-            setJobId("ssh");
-            setFiles((prev) => ({ ...prev, key: "id_rsa" }));
-          }}
-        />
+      {job.id === "hash" ? (
+        <Field label="Hash source">
+          <select className={control} value={hashSource} onChange={(e) => setHashSource(e.target.value === "paste" ? "paste" : "file")}>
+            <option value="file">A file on Kali</option>
+            <option value="paste">Paste one hash</option>
+          </select>
+        </Field>
       ) : null}
+      {pasteMode ? (
+        <Field label="Hash line">
+          <input className={control} value={pasted} onChange={(e) => setPasted(e.target.value)} placeholder="user:$NT$aabbccdd..." spellCheck={false} />
+        </Field>
+      ) : null}
+      <LootPick
+        kinds={[...HASH_KINDS, "sshkey"]}
+        onPick={(item) => {
+          const pull = lootPull(item, "john");
+          if (pull.johnJob === "ssh") {
+            setJobId("ssh");
+            setHashSource("file");
+            setFiles({ key: "id_rsa" });
+            return;
+          }
+          setJobId("hash");
+          setHashSource("paste");
+          setPasted(pull.johnLine);
+          setFormat(pull.johnFormat);
+          setFiles({ hash: "hashes.txt" });
+        }}
+      />
       {attack === "wordlist" ? (
         <Field label="Wordlist">
           <select className={control} value={list} onChange={(e) => setList(e.target.value)}>
@@ -1763,6 +1810,16 @@ function NxcBuilder() {
   }
 
   const authChoices = authChoicesFor(proto);
+  const desktop =
+    proto === "rdp" && (auth === "hash" || auth === "pass") && picked.id !== "zero"
+      ? rdpPlan({
+          host,
+          user: cleanUser(user),
+          secret: auth === "hash" ? secret.trim() : cleanLoose(secret),
+          mode: auth === "hash" ? "hash" : "pass",
+        })
+      : null;
+  const rdpThen = desktop && "command" in desktop ? desktop.command : "";
 
   return (
     <Shell
@@ -1774,13 +1831,15 @@ function NxcBuilder() {
       note={picked.note}
       stop={Boolean(picked.stop) || rockyou}
       then={
-        picked.id === "kerb"
-          ? "hashcat -m 13100 kerb.txt /usr/share/wordlists/rockyou.txt"
-          : picked.id === "asrep"
-            ? "hashcat -m 18200 asrep.txt /usr/share/wordlists/rockyou.txt"
-            : picked.id === "auth"
-              ? "A [+] on the DC means enumerate. A (Pwn3d!) means that host's local admin checks."
-              : undefined
+        rdpThen
+          ? rdpThen
+          : picked.id === "kerb"
+            ? "hashcat -m 13100 kerb.txt /usr/share/wordlists/rockyou.txt"
+            : picked.id === "asrep"
+              ? "hashcat -m 18200 asrep.txt /usr/share/wordlists/rockyou.txt"
+              : picked.id === "auth"
+                ? "A [+] on the DC means enumerate. A (Pwn3d!) means that host's local admin checks."
+                : undefined
       }
     >
       <Field label="Protocol">
@@ -1850,17 +1909,22 @@ function NxcBuilder() {
         <LootPick
           kinds={proto === "ssh" ? ["user", "pass", "sshkey"] : ["user", "pass", "nt"]}
           onPick={(item) => {
-            if (item.kind === "sshkey") {
-              if (item.user) setUser(item.user);
+            const pull = lootPull(item, "nxc");
+            if (pull.auth === "key") {
+              if (pull.user) setUser(pull.user);
               setProto("ssh");
               setAuth("key");
               setSecret("id_rsa");
               return;
             }
-            if (item.user) setUser(item.user);
-            if (item.kind === "pass" || item.kind === "nt") {
-              setSecret(item.secret);
-              setAuth(item.kind === "nt" ? "hash" : "pass");
+            if (pull.user) setUser(pull.user);
+            if (pull.auth === "hash") {
+              setSecret(pull.hash);
+              setAuth("hash");
+              if (!authChoicesFor(proto).some((choice) => choice.id === "hash")) setProto("smb");
+            } else if (pull.auth === "pass") {
+              setSecret(pull.password);
+              setAuth("pass");
             }
           }}
         />
@@ -1924,7 +1988,8 @@ function authChoicesFor(proto: string) {
     { id: "key" as const, label: "Private key" },
   ];
   if (proto === "ssh") return all.filter((a) => a.id === "pass" || a.id === "key");
-  if (proto === "ftp" || proto === "rdp") return all.filter((a) => a.id === "pass" || a.id === "anon");
+  if (proto === "ftp") return all.filter((a) => a.id === "pass" || a.id === "anon");
+  if (proto === "rdp") return all.filter((a) => a.id === "pass" || a.id === "hash" || a.id === "anon");
   if (proto === "ldap" || proto === "winrm") return all.filter((a) => a.id !== "key");
   if (proto === "mssql" || proto === "wmi") return all.filter((a) => a.id === "pass" || a.id === "hash" || a.id === "anon");
   return all.filter((a) => a.id !== "key");
