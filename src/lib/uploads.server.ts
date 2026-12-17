@@ -287,7 +287,7 @@ export async function saveUpload(
   target: UploadTarget = "default",
 ): Promise<{ name: string } | { error: string }> {
   const safe = uploadName(name);
-  if (!safe) return { error: `${name || "That file"} needs a plain name, such as linpeas.sh or chisel.exe.` };
+  if (!safe) return { error: `${name || "That file"} needs a plain name, such as linpeas.sh or chisel_agent.exe.` };
   if (bytes.byteLength > MAX_BYTES) return { error: `${safe} is over 200 MB.` };
   const dest = await folderFor(target);
   if ("error" in dest) return dest;
