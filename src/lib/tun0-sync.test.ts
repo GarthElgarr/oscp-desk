@@ -114,8 +114,8 @@ test("an unedited field follows a tunnel address that arrives after mount", () =
   assert.match(hook, /return \[resolveGlobalField\(override, globalValue, fallback\), set\]/);
   assert.doesNotMatch(hook, /useEffect/);
   assert.match(panel, /useGlobalField\(globals\.localIp\)/);
-  assert.match(panel, /transferPlan\(\{ host/);
-  assert.match(panel, /transferBundle\(\{ host/);
+  assert.match(panel, /transferPlan\(\{\s*host/);
+  assert.match(panel, /transferBundle\(\{\s*host/);
   assert.match(panel, /useTunnelWatch\(\)/);
   assert.match(panel, /refreshTunnelAddress\(\)/);
   assert.match(config, /useTunnelWatch\(\)/);

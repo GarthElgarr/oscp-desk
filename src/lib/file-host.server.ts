@@ -1,5 +1,18 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { listUploads, readUpload, type UploadFile } from "./uploads.server.ts";
+import { uploadPublicPath } from "./upload-path.ts";
+import {
+  UPLOAD_BATCH_CAP,
+  UPLOAD_REQUEST_CAP,
+  clearCustomFolder,
+  listHostedFiles,
+  readHosted,
+  saveUpload,
+  setCustomFolder,
+  uploadLengthStatus,
+  type HostedFiles,
+  type UploadFile,
+  type UploadTarget,
+} from "./uploads.server.ts";
 
 export const FILE_HOST_PORT = 80;
 /** Newest connections kept in memory. Older ones fall off the end. */
@@ -41,7 +54,7 @@ export function clientIp(remoteAddress: string | undefined): string {
   return raw.toLowerCase().startsWith("::ffff:") ? raw.slice("::ffff:".length) : raw;
 }
 
-/** Loopback is the desk. A remote fetcher must not see other clients. */
+/** Loopback is the desk. A remote fetcher must not see other clients or local paths. */
 export function isLocalFileHostViewer(remoteAddress: string | undefined): boolean {
   const ip = clientIp(remoteAddress);
   return ip === "127.0.0.1" || ip === "::1";
@@ -66,6 +79,53 @@ export function clearConnectionLog(): void {
   connections.length = 0;
 }
 
+function headerText(value: string | string[] | undefined): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value[0] ?? "";
+  return "";
+}
+
+function loopbackName(hostname: string): boolean {
+  const name = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  return name === "127.0.0.1" || name === "localhost" || name === "::1";
+}
+
+/**
+ * Loopback POST still has to be same-origin.
+ * A missing Origin is a non-browser tool. cross-site and same-site are refused.
+ */
+export function fileHostPostAllowed(input: {
+  origin: string | undefined;
+  secFetchSite: string | undefined;
+  host: string | undefined;
+}): boolean {
+  const site = (input.secFetchSite ?? "").trim().toLowerCase();
+  if (site === "cross-site" || site === "same-site") return false;
+  if (site && site !== "same-origin" && site !== "none") return false;
+  const origin = (input.origin ?? "").trim();
+  if (!origin) return true;
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== "http:" || url.username || url.password) return false;
+  if (!loopbackName(url.hostname)) return false;
+  const hostHeader = (input.host ?? "").trim();
+  if (!hostHeader) return false;
+  let hostUrl: URL;
+  try {
+    hostUrl = new URL(`http://${hostHeader}`);
+  } catch {
+    return false;
+  }
+  if (!loopbackName(hostUrl.hostname) || hostUrl.hostname.toLowerCase() !== url.hostname.toLowerCase()) return false;
+  const originPort = url.port || "80";
+  const hostPort = hostUrl.port || "80";
+  return originPort === hostPort;
+}
+
 function escape(value: string): string {
   return value
     .replaceAll("&", "\u0026amp;")
@@ -80,10 +140,14 @@ function userAgentText(value: string | string[] | undefined): string {
   return "";
 }
 
+function fileHref(file: UploadFile): string {
+  const encoded = uploadPublicPath(file.source, file.name).split("/").map(encodeURIComponent).join("/");
+  return `/${encoded}`;
+}
+
 function fileRow(file: UploadFile): string {
-  const href = file.name.split("/").map(encodeURIComponent).join("/");
-  const link = `/${escape(href)}`;
-  return `<tr><td><a href="${link}">${escape(file.name)}</a></td><td class="size">${file.size} bytes</td><td><a class="get" href="${link}">download</a></td></tr>`;
+  const link = fileHref(file);
+  return `<tr><td><a href="${link}">${escape(file.name)}</a></td><td><span class="badge ${file.source}">${file.source}</span></td><td class="size">${file.size} bytes</td><td><a class="get" href="${link}">download</a></td></tr>`;
 }
 
 function formatWhen(iso: string): string {
@@ -155,6 +219,42 @@ table.log { min-width: 44rem; }
 a.get { display: inline-block; border: 1px solid #3df0ff; color: #3df0ff; padding: 2px 8px; letter-spacing: 0.12em; text-transform: uppercase; font-size: 11px; }
 a.get:hover { background: rgba(61, 240, 255, 0.1); text-decoration: none; }
 .empty { color: #8eaa9c; }
+.dir-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; margin: 0 0 8px; }
+code.dir { color: #e7f6ee; overflow-wrap: anywhere; }
+.err { margin: 0 0 12px; color: #ffb4a8; }
+form.stack { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 0 0 12px; }
+label.field { display: flex; flex-direction: column; gap: 4px; min-width: 12rem; flex: 1; color: #8eaa9c; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
+label.check { display: flex; gap: 8px; align-items: center; min-height: 36px; color: #8eaa9c; font-size: 12px; letter-spacing: 0.04em; text-transform: none; }
+input[type="text"], select {
+  min-height: 36px;
+  width: 100%;
+  background: #0c1412;
+  color: #e7f6ee;
+  border: 1px solid #1a3c36;
+  padding: 6px 8px;
+  font: inherit;
+  letter-spacing: 0;
+  text-transform: none;
+}
+input[type="file"] { color: #8eaa9c; font: inherit; letter-spacing: 0; text-transform: none; }
+button {
+  min-height: 36px;
+  background: transparent;
+  color: #3df0ff;
+  border: 1px solid #3df0ff;
+  padding: 6px 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+button:hover { background: rgba(61, 240, 255, 0.1); }
+button.warn { color: #d4a054; border-color: #d4a054; }
+button.warn:hover { background: rgba(212, 160, 84, 0.1); }
+.badge { display: inline-block; border: 1px solid #1a3c36; padding: 1px 6px; letter-spacing: 0.12em; text-transform: uppercase; font-size: 10px; }
+.badge.default { color: #3df0ff; border-color: rgba(61, 240, 255, 0.7); }
+.badge.custom { color: #d4a054; border-color: rgba(212, 160, 84, 0.8); }
 footer { display: flex; justify-content: space-between; gap: 12px; margin: 22px 0 8px; padding-top: 12px; border-top: 1px solid #1a3c36; color: #8eaa9c; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; }
 @media (max-width: 640px) {
   header { flex-direction: column; align-items: flex-start; }
@@ -170,12 +270,27 @@ function connectionsTable(): string {
   return `<h2>Connections</h2><p class="hint">Newest first.</p><div class="scroll"><table class="log"><thead><tr><th>Time</th><th>Address</th><th>Method</th><th>Path</th><th>User-Agent</th></tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
-function indexHtml(files: UploadFile[], showConnections: boolean): string {
-  const rows = files.length
-    ? files.map(fileRow).join("")
-    : `<tr><td class="empty" colspan="3">The folder is empty.</td></tr>`;
-  const connections = showConnections ? connectionsTable() : "";
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>File transfer</title><style>${INDEX_STYLE}</style></head><body><div class="wrap"><div class="frame"><span class="tick tl"></span><span class="tick tr"></span><span class="tick bl"></span><span class="tick br"></span><header><div><p class="kicker">Kerberos Security</p><h1>File transfer</h1><p class="lede">These files are the desk uploads folder.</p></div><p class="stamp">Kerberos Security</p></header><h2>Files</h2><div class="scroll"><table><thead><tr><th>Name</th><th>Size</th><th>Get</th></tr></thead><tbody>${rows}</tbody></table></div>${connections}<footer><span>Kerberos Security</span><span>File host</span></footer></div></div></body></html>`;
+function localControls(listing: HostedFiles, error: string): string {
+  const custom = listing.customRoot
+    ? `<code class="dir">${escape(listing.customRoot)}</code>`
+    : `<span class="muted">Not set. Choose a folder on this machine, such as /tmp/transfer.</span>`;
+  const notice = [error, listing.customError].filter(Boolean).join(" ");
+  const customOption = listing.customRoot
+    ? `<option value="custom" selected>Custom folder</option><option value="default">Default folder</option>`
+    : `<option value="custom" disabled>Custom folder</option><option value="default" selected>Default folder</option>`;
+  const uploadHint = listing.customRoot
+    ? "Files land in the folder selected below and show up in the table after the page reloads."
+    : "Set a custom folder above to upload into a folder you choose. You can still upload into the default folder.";
+  return `<h2>Folders</h2><p class="hint">Drop files into either folder on this machine. They show up in the table below.</p><p class="dir-line"><span class="badge default">default</span> <code class="dir">${escape(listing.root)}</code></p><p class="dir-line"><span class="badge custom">custom</span> ${custom}</p>${notice ? `<p class="err">${escape(notice)}</p>` : ""}<form class="stack" method="post" action="/"><input type="hidden" name="action" value="set-folder"><label class="field">Custom folder<input type="text" name="folder" value="${escape(listing.customRoot)}" placeholder="/tmp/transfer" spellcheck="false" autocomplete="off"></label><button type="submit">Save custom folder</button></form><form class="stack" method="post" action="/"><input type="hidden" name="action" value="clear-folder"><button class="warn" type="submit">Clear custom folder</button></form><h2>Upload</h2><p class="hint">${uploadHint}</p><form class="stack" method="post" action="/" enctype="multipart/form-data"><input type="hidden" name="action" value="upload"><label class="field">Destination<select name="target">${customOption}</select></label><label class="field">Files<input type="file" name="file" multiple></label><label class="check"><input type="checkbox" name="overwrite" value="1"> Replace an existing file</label><button type="submit">Upload</button></form>`;
+}
+
+function indexHtml(listing: HostedFiles, local: boolean, error: string): string {
+  const rows = listing.files.length
+    ? listing.files.map(fileRow).join("")
+    : `<tr><td class="empty" colspan="4">The folder is empty.</td></tr>`;
+  const controls = local ? localControls(listing, error) : "";
+  const connections = local ? connectionsTable() : "";
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>File transfer</title><style>${INDEX_STYLE}</style></head><body><div class="wrap"><div class="frame"><span class="tick tl"></span><span class="tick tr"></span><span class="tick bl"></span><span class="tick br"></span><header><div><p class="kicker">Kerberos Security</p><h1>File transfer</h1><p class="lede">These files are served for transfer. Default files stay at /name. Custom files are at /custom/name, and also at /name when the default folder does not already have that file.</p></div><p class="stamp">Kerberos Security</p></header>${controls}<h2>Files</h2><div class="scroll"><table><thead><tr><th>Name</th><th>Folder</th><th>Size</th><th>Get</th></tr></thead><tbody>${rows}</tbody></table></div>${connections}<footer><span>Kerberos Security</span><span>File host</span></footer></div></div></body></html>`;
 }
 
 function remember(
@@ -192,13 +307,129 @@ function remember(
   });
 }
 
-/** One file-host response. GET and HEAD are logged. The index hides the log from anyone off loopback. */
+function textHeaders(): Record<string, string> {
+  return { [HEADER]: "1", "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" };
+}
+
+function textReply(status: number, body: string): FileHostReply {
+  return { status, headers: textHeaders(), body };
+}
+
+function htmlHeaders(): Record<string, string> {
+  return { "content-type": "text/html; charset=utf-8", [HEADER]: "1", "cache-control": "no-store" };
+}
+
+function redirectHome(): FileHostReply {
+  return { status: 303, headers: { location: "/", [HEADER]: "1", "cache-control": "no-store" } };
+}
+
+async function renderIndex(remoteAddress: string | undefined, error = ""): Promise<FileHostReply> {
+  const listing = await listHostedFiles();
+  const local = isLocalFileHostViewer(remoteAddress);
+  return {
+    status: error ? 400 : 200,
+    headers: htmlHeaders(),
+    body: indexHtml(listing, local, local ? error : ""),
+  };
+}
+
+function stringField(value: FormDataEntryValue | null): string {
+  return typeof value === "string" ? value : "";
+}
+
+async function postedForm(bytes: Buffer, contentType: string): Promise<FormData | null> {
+  try {
+    const request = new Request("http://127.0.0.1/", {
+      method: "POST",
+      headers: { "content-type": contentType },
+      body: new Uint8Array(bytes),
+    });
+    return await request.formData();
+  } catch {
+    return null;
+  }
+}
+
+async function handleUpload(form: FormData, remoteAddress: string | undefined): Promise<FileHostReply> {
+  const rawTarget = stringField(form.get("target"));
+  const target: UploadTarget | null =
+    rawTarget === "custom" ? "custom" : rawTarget === "" || rawTarget === "default" ? "default" : null;
+  if (!target) return renderIndex(remoteAddress, "Choose the default folder or the custom folder.");
+  const overwrite = form.get("overwrite") === "1";
+  const files = form.getAll("file").filter((item): item is File => item instanceof File && item.name.trim() !== "");
+  if (files.length === 0) return renderIndex(remoteAddress, "Choose a file.");
+  if (files.length > UPLOAD_BATCH_CAP) return renderIndex(remoteAddress, "Ten files at a time.");
+  const errors: string[] = [];
+  for (const item of files) {
+    const bytes = Buffer.from(await item.arrayBuffer());
+    const result = await saveUpload(item.name, bytes, overwrite, target);
+    if ("error" in result) errors.push(result.error);
+  }
+  if (errors.length) return renderIndex(remoteAddress, errors.join(" "));
+  return redirectHome();
+}
+
+async function handlePost(input: {
+  remoteAddress: string | undefined;
+  contentType: string;
+  body: Buffer;
+}): Promise<FileHostReply> {
+  const form = await postedForm(input.body, input.contentType);
+  if (!form) return textReply(400, "The upload was not a form.");
+  const action = stringField(form.get("action")) || "upload";
+  if (action === "set-folder") {
+    const result = await setCustomFolder(stringField(form.get("folder")));
+    if ("error" in result) return renderIndex(input.remoteAddress, result.error);
+    return redirectHome();
+  }
+  if (action === "clear-folder") {
+    await clearCustomFolder();
+    return redirectHome();
+  }
+  if (action !== "upload") return renderIndex(input.remoteAddress, "That action is not supported.");
+  return handleUpload(form, input.remoteAddress);
+}
+
+/** One file-host response. GET and HEAD are logged. Local viewers can change folders and upload. */
 export async function serveFileRequest(input: {
   method: string | undefined;
   url: string | undefined;
   remoteAddress: string | undefined;
   userAgent: string | string[] | undefined;
+  host?: string | string[] | undefined;
+  origin?: string | string[] | undefined;
+  secFetchSite?: string | string[] | undefined;
+  contentType?: string | string[] | undefined;
+  contentLength?: string | null | undefined;
+  body?: Buffer;
 }): Promise<FileHostReply> {
+  if (input.method === "POST") {
+    if (!isLocalFileHostViewer(input.remoteAddress)) return textReply(403, "Forbidden");
+    if (
+      !fileHostPostAllowed({
+        origin: headerText(input.origin),
+        secFetchSite: headerText(input.secFetchSite),
+        host: headerText(input.host),
+      })
+    ) {
+      return textReply(403, "Forbidden");
+    }
+    const lengthStatus = uploadLengthStatus(input.contentLength ?? null);
+    if (lengthStatus === 411) return textReply(411, "Send the upload with a length.\n");
+    if (lengthStatus === 413) return textReply(413, "That upload is over 210 MB.\n");
+    const body = input.body ?? Buffer.alloc(0);
+    if (body.byteLength > UPLOAD_REQUEST_CAP) return textReply(413, "That upload is over 210 MB.\n");
+    let pathname = "/";
+    try {
+      pathname = new URL(input.url ?? "/", "http://127.0.0.1").pathname;
+    } catch {
+      return textReply(500, "Error");
+    }
+    if (pathname !== "/") return textReply(404, "Not found");
+    const contentType = headerText(input.contentType);
+    if (!contentType) return textReply(400, "The upload was not a form.");
+    return handlePost({ remoteAddress: input.remoteAddress, contentType, body });
+  }
   if (input.method !== "GET" && input.method !== "HEAD") {
     return { status: 405, headers: { [HEADER]: "1" }, body: "GET only" };
   }
@@ -219,20 +450,16 @@ export async function serveFileRequest(input: {
   }
   remember(method, pathname, input);
   if (!rel) {
-    const listing = await listUploads();
-    const headers = {
-      "content-type": "text/html; charset=utf-8",
-      [HEADER]: "1",
-      "cache-control": "no-store",
-    };
+    const listing = await listHostedFiles();
+    const headers = htmlHeaders();
     if (method === "HEAD") return { status: 200, headers };
     return {
       status: 200,
       headers,
-      body: indexHtml(listing.files, isLocalFileHostViewer(input.remoteAddress)),
+      body: indexHtml(listing, isLocalFileHostViewer(input.remoteAddress), ""),
     };
   }
-  const file = await readUpload(rel);
+  const file = await readHosted(rel);
   if (!file) {
     return {
       status: 404,
@@ -270,13 +497,67 @@ export function startFileHost(): void {
   server.listen(port, "0.0.0.0");
 }
 
+async function readLimited(req: IncomingMessage, limit: number): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of req) {
+    const buf = typeof chunk === "string" ? Buffer.from(chunk) : Buffer.from(chunk);
+    total += buf.length;
+    if (total > limit) {
+      req.destroy();
+      const error = new Error("too large") as NodeJS.ErrnoException;
+      error.code = "ETOOBIG";
+      throw error;
+    }
+    chunks.push(buf);
+  }
+  return Buffer.concat(chunks);
+}
+
 async function handle(req: IncomingMessage, res: ServerResponse) {
   try {
+    let body: Buffer | undefined;
+    if (req.method === "POST") {
+      const remoteAddress = req.socket.remoteAddress;
+      const allowed =
+        isLocalFileHostViewer(remoteAddress) &&
+        fileHostPostAllowed({
+          origin: headerText(req.headers.origin),
+          secFetchSite: headerText(req.headers["sec-fetch-site"]),
+          host: headerText(req.headers.host),
+        });
+      if (!allowed) {
+        res.writeHead(403, textHeaders());
+        res.end("Forbidden");
+        req.resume();
+        return;
+      }
+      const lengthStatus = uploadLengthStatus(headerText(req.headers["content-length"]) || null);
+      if (lengthStatus) {
+        res.writeHead(lengthStatus, textHeaders());
+        res.end(lengthStatus === 411 ? "Send the upload with a length.\n" : "That upload is over 210 MB.\n");
+        req.resume();
+        return;
+      }
+      try {
+        body = await readLimited(req, UPLOAD_REQUEST_CAP);
+      } catch {
+        if (!res.headersSent) res.writeHead(413, textHeaders());
+        res.end("That upload is over 210 MB.\n");
+        return;
+      }
+    }
     const result = await serveFileRequest({
       method: req.method,
       url: req.url,
       remoteAddress: req.socket.remoteAddress,
       userAgent: req.headers["user-agent"],
+      host: req.headers.host,
+      origin: req.headers.origin,
+      secFetchSite: req.headers["sec-fetch-site"],
+      contentType: req.headers["content-type"],
+      contentLength: headerText(req.headers["content-length"]),
+      body,
     });
     res.writeHead(result.status, result.headers);
     res.end(result.body);
