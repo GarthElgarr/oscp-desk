@@ -1655,6 +1655,7 @@ const NXC_ACTIONS: NxcAction[] = [
   { id: "blood", label: "BloodHound collect", protocols: ["ldap"], note: "Collect once, then look at the path in BloodHound. Do not collect again because the first view was confusing." },
   { id: "sam", label: "Dump SAM", protocols: ["smb"], note: "Needs local admin, the (Pwn3d!) line. These hashes are local. Pass them with --local-auth." },
   { id: "lsa", label: "Dump LSA", protocols: ["smb"], note: "Needs local admin. You are looking for a plaintext password or an extra hash." },
+  { id: "lsassy", label: "Dump LSASS", protocols: ["smb"], note: "Needs local admin, the (Pwn3d!) line. You are looking for a password or hash still in memory." },
   { id: "ntds", label: "Dump NTDS", protocols: ["smb"], stop: true, note: "Only once you are already admin on the domain controller. This dumps the domain. It is not how you get in." },
   { id: "loggedon", label: "Logged on users", protocols: ["smb"], note: "A domain admin session on a workstation is a reason to go there, if you can." },
   { id: "spray", label: "Spray one password", protocols: ["smb"], stop: true, note: "One password you already found, against users you already listed. Not rockyou. Stop on a wall of failures." },
@@ -1745,6 +1746,7 @@ function NxcBuilder() {
     if (picked.id === "blood") bits.push("--bloodhound", "-c All");
     if (picked.id === "sam") bits.push("--sam");
     if (picked.id === "lsa") bits.push("--lsa");
+    if (picked.id === "lsassy") bits.push("-M lsassy");
     if (picked.id === "ntds") bits.push("--ntds");
     if (picked.id === "loggedon") bits.push("--loggedon-users");
     if (picked.id === "spray") bits.push("--continue-on-success");
@@ -1959,6 +1961,7 @@ function nxcWhy(proto: string, action: string, auth: string, local: boolean) {
     blood: "--bloodhound -c All collects the set BloodHound imports. One collection.",
     sam: "--sam dumps local SAM hashes. You already need to be admin.",
     lsa: "--lsa dumps LSA secrets. You already need to be admin.",
+    lsassy: "-M lsassy dumps credentials from LSASS. You already need to be admin.",
     ntds: "--ntds dumps the domain hash database. Only on a DC you already own.",
     loggedon: "--loggedon-users shows who has a session.",
     spray: "--continue-on-success does not stop at the first hit, so you see every reuse of that one password.",

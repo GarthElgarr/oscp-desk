@@ -13,3 +13,14 @@ test("the directory and buffer tabs are named dirs and bof", () => {
   assert.match(study, /id="builder-dirs"/);
   assert.match(study, /id="builder-bof"/);
 });
+
+test("the nxc card builds -M lsassy for the SMB LSASS action", () => {
+  const builders = readFileSync(new URL("../components/tool-builders.tsx", import.meta.url), "utf8");
+  assert.match(
+    builders,
+    /\{ id: "lsassy", label: "Dump LSASS", protocols: \["smb"\], note: "Needs local admin, the \(Pwn3d!\) line\. You are looking for a password or hash still in memory\." \}/,
+  );
+  assert.match(builders, /if \(picked\.id === "lsassy"\) bits\.push\("-M lsassy"\);/);
+  assert.match(builders, /lsassy: "-M lsassy dumps credentials from LSASS\. You already need to be admin\."/);
+  assert.equal(builders.includes('id: "lsassy", label: "Dump LSASS", protocols: ["ldap"'), false);
+});

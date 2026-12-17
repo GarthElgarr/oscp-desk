@@ -93,6 +93,16 @@ test("nxc refuses coerce while the exam lock is on", () => {
   assert.match(nxcUnknownFlag("nxc smb 10.10.10.10 --kerberoasting /tmp/kerb.txt") ?? "", /output/);
 });
 
+test("nxc accepts -M lsassy and still refuses relay modules", () => {
+  assert.equal(nxcUnknownFlag("nxc smb 10.10.10.10 -u user -p secret -M lsassy"), null);
+  assert.equal(nxcGuard("nxc smb 10.10.10.10 -u user -p secret -M lsassy", true), null);
+  assert.equal(nxcGuard("nxc smb 10.10.10.10 -u user -p secret -M lsassy", false), null);
+  assert.match(nxcUnknownFlag("nxc smb 10.10.10.10 -M coerce_plus") ?? "", /coerce/);
+  assert.match(nxcUnknownFlag("nxc smb 10.10.10.10 -M") ?? "", /-M \(missing\)/);
+  assert.match(nxcGuard("nxc smb 10.10.10.10 -M coerce_plus", true) ?? "", /coerce/i);
+  assert.match(nxcGuard("ntlmrelayx -tf 10.10.10.10", true) ?? "", /ntlmrelayx/);
+});
+
 test("smb enumeration builds null and credentialed commands", () => {
   const nul = smbEnumPlan({ tool: "enum4linux-ng", auth: "null", target: "10.10.10.10", user: "", password: "", share: "", examOn: true });
   assert.ok("command" in nul);
