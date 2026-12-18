@@ -13,10 +13,12 @@ import {
   httpUrl,
   migrateReport,
   moveBlock,
+  moveBlockToStep,
   moveHost,
   moveShotBlock,
   moveShots,
   moveStep,
+  moveStepToPhase,
   parseReport,
   phaseHasContent,
   privescPlaceholder,
@@ -276,7 +278,10 @@ test("blocks move, code and links round-trip, and only http links are kept", () 
   );
   assert.equal(httpUrl("javascript:alert(1)"), null);
   assert.equal(httpUrl("https://user:pass@example.com/a"), null);
-  assert.equal(httpUrl("https://gtfobins.github.io/gtfobins/sudo/"), "https://gtfobins.github.io/gtfobins/sudo/");
+  assert.equal(
+    httpUrl("https://gtfobins.github.io/gtfobins/sudo/"),
+    "https://gtfobins.github.io/gtfobins/sudo/",
+  );
 
   const report = blankReport();
   const host = report.hosts[0];
@@ -287,7 +292,12 @@ test("blocks move, code and links round-trip, and only http links are kept", () 
       { id: "t", kind: "text", text: "sudo -l" },
       { id: "c", kind: "code", label: "vim", language: "bash", code: "!/bin/sh <script>" },
       { id: "bad", kind: "link", title: "<img>", url: "javascript:alert(1)" },
-      { id: "l", kind: "link", title: "GTFOBins", url: "https://gtfobins.github.io/gtfobins/sudo/" },
+      {
+        id: "l",
+        kind: "link",
+        title: "GTFOBins",
+        url: "https://gtfobins.github.io/gtfobins/sudo/",
+      },
     ]),
   ];
   const saved = parseReport(JSON.stringify(report));
@@ -386,7 +396,10 @@ test("figure numbers follow export order and change when a shot or host moves", 
   );
   assert.equal(figureCaption(3, "proof alpha"), "Figure 3 \u2014 proof alpha");
   first.enumerationSteps = [
-    withStepBlocks(first.enumerationSteps[0], moveShotBlock(stepBlocks(first.enumerationSteps[0]), "step-b", -1)),
+    withStepBlocks(
+      first.enumerationSteps[0],
+      moveShotBlock(stepBlocks(first.enumerationSteps[0]), "step-b", -1),
+    ),
   ];
   assert.equal(figureMap(report).get("step-b"), 1);
   assert.equal(figureMap(report).get("step-a"), 2);
@@ -470,4 +483,278 @@ test("the flags table follows host order and leaves empty proofs visible", () =>
       proof: "Not obtained",
     },
   ]);
+});
+
+function placedHost() {
+  const host = hostTemplate("standalone", "host-1");
+  host.hostname = "HOST01";
+  host.enumerationSteps = [
+    withStepBlocks({ id: "e1", text: "", shots: [] }, [
+      { id: "t", kind: "text", text: "Scan note for example_user." },
+      { id: "c", kind: "code", label: "note.sh", language: "bash", code: "id" },
+    ]),
+    withStepBlocks({ id: "e2", text: "", shots: [] }, [
+      { id: "e2t", kind: "text", text: "Open port note." },
+    ]),
+  ];
+  host.footholdSteps = [
+    withStepBlocks({ id: "f1", text: "", shots: [] }, [
+      { id: "ft", kind: "text", text: "Landed as example_user." },
+      { id: "fl", kind: "link", title: "Public note", url: "https://example.com/note" },
+      { id: "fs", kind: "shot", shotId: "shot-1", caption: "example_user on HOST01" },
+    ]),
+  ];
+  host.privescSteps = [
+    withStepBlocks({ id: "p1", text: "", shots: [] }, [
+      { id: "pt", kind: "text", text: "Privilege check." },
+    ]),
+  ];
+  return host;
+}
+
+function cloneHost(host: ReturnType<typeof placedHost>) {
+  return JSON.parse(JSON.stringify(host)) as ReturnType<typeof placedHost>;
+}
+
+test("up and down walk every block kind through the step", () => {
+  const original = [
+    { id: "t", kind: "text" as const, text: "Scan note for example_user." },
+    { id: "c", kind: "code" as const, label: "note.sh", language: "bash", code: "id" },
+    { id: "l", kind: "link" as const, title: "Public note", url: "https://example.com/note" },
+    { id: "s", kind: "shot" as const, shotId: "shot-1", caption: "example_user on HOST01" },
+  ];
+  assert.equal(moveBlock(original, "t", -1), original);
+  assert.equal(moveBlock(original, "s", 1), original);
+  assert.equal(moveBlock(original, "missing", -1), original);
+
+  let blocks = moveBlock(original, "s", -1);
+  blocks = moveBlock(blocks, "s", -1);
+  blocks = moveBlock(blocks, "s", -1);
+  assert.deepEqual(
+    blocks.map((block) => block.id),
+    ["s", "t", "c", "l"],
+  );
+  blocks = moveBlock(blocks, "c", 1);
+  assert.deepEqual(
+    blocks.map((block) => block.id),
+    ["s", "t", "l", "c"],
+  );
+  blocks = moveBlock(blocks, "l", -1);
+  blocks = moveBlock(blocks, "l", -1);
+  assert.deepEqual(
+    blocks.map((block) => block.id),
+    ["l", "s", "t", "c"],
+  );
+  const link = blocks[0];
+  const shot = blocks[1];
+  const text = blocks[2];
+  const code = blocks[3];
+  assert.equal(link.kind === "link" && link.title, "Public note");
+  assert.equal(link.kind === "link" && link.url, "https://example.com/note");
+  assert.equal(shot.kind === "shot" && shot.shotId, "shot-1");
+  assert.equal(shot.kind === "shot" && shot.caption, "example_user on HOST01");
+  assert.equal(text.kind === "text" && text.text, "Scan note for example_user.");
+  assert.equal(code.kind === "code" && code.label, "note.sh");
+  assert.equal(code.kind === "code" && code.language, "bash");
+  assert.equal(code.kind === "code" && code.code, "id");
+  assert.equal(shot, original[3]);
+  assert.equal(text, original[0]);
+});
+
+test("a block moves to another step or phase and the source host stays put", () => {
+  const host = placedHost();
+  const before = cloneHost(host);
+
+  const samePhase = moveBlockToStep(host, { phase: "enumeration", stepId: "e1" }, "c", {
+    phase: "enumeration",
+    stepId: "e2",
+  });
+  assert.deepEqual(host, before);
+  assert.notEqual(samePhase, host);
+  assert.equal(samePhase.footholdSteps, host.footholdSteps);
+  assert.equal(samePhase.privescSteps, host.privescSteps);
+  assert.deepEqual(
+    samePhase.enumerationSteps[0].blocks?.map((block) => block.id),
+    ["t"],
+  );
+  assert.equal(samePhase.enumerationSteps[0].text, "Scan note for example_user.");
+  assert.deepEqual(
+    samePhase.enumerationSteps[1].blocks?.map((block) => block.id),
+    ["e2t", "c"],
+  );
+  const movedCode = samePhase.enumerationSteps[1].blocks?.[1];
+  assert.equal(movedCode?.kind, "code");
+  if (movedCode?.kind === "code") {
+    assert.equal(movedCode.label, "note.sh");
+    assert.equal(movedCode.language, "bash");
+    assert.equal(movedCode.code, "id");
+  }
+  assert.equal(movedCode, host.enumerationSteps[0].blocks?.[1]);
+
+  const otherPhase = moveBlockToStep(host, { phase: "foothold", stepId: "f1" }, "fl", {
+    phase: "privesc",
+    stepId: "p1",
+  });
+  assert.deepEqual(host, before);
+  assert.equal(otherPhase.enumerationSteps, host.enumerationSteps);
+  assert.deepEqual(
+    otherPhase.footholdSteps[0].blocks?.map((block) => block.id),
+    ["ft", "fs"],
+  );
+  assert.deepEqual(
+    otherPhase.privescSteps[0].blocks?.map((block) => block.id),
+    ["pt", "fl"],
+  );
+  const movedLink = otherPhase.privescSteps[0].blocks?.[1];
+  assert.equal(movedLink?.kind, "link");
+  if (movedLink?.kind === "link") {
+    assert.equal(movedLink.title, "Public note");
+    assert.equal(movedLink.url, "https://example.com/note");
+  }
+  assert.deepEqual(otherPhase.footholdSteps[0].shots, [
+    { id: "shot-1", caption: "example_user on HOST01" },
+  ]);
+
+  const created = moveBlockToStep(host, { phase: "foothold", stepId: "f1" }, "fs", {
+    phase: "privesc",
+    stepId: "fresh",
+    create: true,
+  });
+  assert.deepEqual(host, before);
+  assert.deepEqual(
+    created.footholdSteps[0].blocks?.map((block) => block.id),
+    ["ft", "fl"],
+  );
+  assert.deepEqual(created.footholdSteps[0].shots, []);
+  assert.equal(created.privescSteps[0], host.privescSteps[0]);
+  assert.equal(created.privescSteps[1].id, "fresh");
+  assert.deepEqual(created.privescSteps[1].blocks, [
+    { id: "fs", kind: "shot", shotId: "shot-1", caption: "example_user on HOST01" },
+  ]);
+  assert.deepEqual(created.privescSteps[1].shots, [
+    { id: "shot-1", caption: "example_user on HOST01" },
+  ]);
+
+  const emptied = moveBlockToStep(
+    withPhaseSteps(hostTemplate("standalone", "solo"), "enumeration", [
+      withStepBlocks({ id: "only", text: "", shots: [] }, [
+        { id: "solo", kind: "text", text: "Only block." },
+      ]),
+    ]),
+    { phase: "enumeration", stepId: "only" },
+    "solo",
+    { phase: "foothold", stepId: "landed", create: true },
+  );
+  assert.equal(emptied.enumerationSteps.length, 1);
+  assert.deepEqual(emptied.enumerationSteps[0].blocks, []);
+  assert.equal(emptied.enumerationSteps[0].text, "");
+  assert.equal(emptied.footholdSteps[0].blocks?.[0].kind, "text");
+
+  assert.equal(
+    moveBlockToStep(host, { phase: "enumeration", stepId: "e1" }, "c", {
+      phase: "enumeration",
+      stepId: "e1",
+    }),
+    host,
+  );
+  assert.equal(
+    moveBlockToStep(host, { phase: "enumeration", stepId: "e1" }, "missing", {
+      phase: "foothold",
+      stepId: "f1",
+    }),
+    host,
+  );
+  assert.equal(
+    moveBlockToStep(host, { phase: "enumeration", stepId: "gone" }, "t", {
+      phase: "foothold",
+      stepId: "f1",
+    }),
+    host,
+  );
+  assert.equal(
+    moveBlockToStep(host, { phase: "foothold", stepId: "f1" }, "fs", {
+      phase: "privesc",
+      stepId: "missing",
+    }),
+    host,
+  );
+
+  const crowded = placedHost();
+  crowded.enumerationSteps[1] = withStepBlocks({ id: "e2", text: "", shots: [] }, [
+    { id: "t", kind: "text", text: "Different note." },
+  ]);
+  const clash = moveBlockToStep(crowded, { phase: "enumeration", stepId: "e1" }, "t", {
+    phase: "enumeration",
+    stepId: "e2",
+  });
+  assert.equal(clash.enumerationSteps[1].blocks?.[0].id, "t");
+  assert.equal(
+    clash.enumerationSteps[1].blocks?.[0].kind === "text" &&
+      clash.enumerationSteps[1].blocks[0].text,
+    "Different note.",
+  );
+  const renamed = clash.enumerationSteps[1].blocks?.[1];
+  assert.equal(renamed?.id, "t-2");
+  assert.equal(renamed?.kind === "text" && renamed.text, "Scan note for example_user.");
+  assert.equal(crowded.enumerationSteps[0].blocks?.[0].id, "t");
+
+  const forced = moveBlockToStep(host, { phase: "foothold", stepId: "f1" }, "fs", {
+    phase: "privesc",
+    stepId: "p1",
+    create: true,
+  });
+  assert.equal(forced.privescSteps[0].id, "p1");
+  assert.equal(forced.privescSteps[1].id, "p1-2");
+  assert.equal(forced.privescSteps[1].blocks?.[0].kind, "shot");
+  if (forced.privescSteps[1].blocks?.[0].kind === "shot") {
+    assert.equal(forced.privescSteps[1].blocks[0].shotId, "shot-1");
+    assert.equal(forced.privescSteps[1].blocks[0].caption, "example_user on HOST01");
+  }
+});
+
+test("a whole step moves to another phase without rewriting its blocks", () => {
+  const host = placedHost();
+  const before = cloneHost(host);
+  const moved = moveStepToPhase(host, "foothold", "f1", "privesc");
+  assert.deepEqual(host, before);
+  assert.notEqual(moved, host);
+  assert.equal(moved.enumerationSteps, host.enumerationSteps);
+  assert.deepEqual(moved.footholdSteps, []);
+  assert.equal(moved.privescSteps[0], host.privescSteps[0]);
+  assert.equal(moved.privescSteps[1], host.footholdSteps[0]);
+  assert.deepEqual(
+    stepBlocks(moved.privescSteps[1]).map((block) => block.kind),
+    ["text", "link", "shot"],
+  );
+  assert.equal(moved.privescSteps[1].text, "Landed as example_user.");
+  assert.deepEqual(moved.privescSteps[1].shots, [
+    { id: "shot-1", caption: "example_user on HOST01" },
+  ]);
+  const code = stepBlocks(moved.enumerationSteps[0])[1];
+  assert.equal(code.kind === "code" && code.code, "id");
+
+  assert.equal(moveStepToPhase(host, "foothold", "f1", "foothold"), host);
+  assert.equal(moveStepToPhase(host, "foothold", "missing", "privesc"), host);
+
+  const clash = moveStepToPhase(
+    {
+      ...host,
+      privescSteps: [
+        host.privescSteps[0],
+        withStepBlocks({ id: "f1", text: "", shots: [] }, [
+          { id: "already", kind: "text", text: "Already here." },
+        ]),
+      ],
+    },
+    "foothold",
+    "f1",
+    "privesc",
+  );
+  assert.deepEqual(
+    clash.privescSteps.map((step) => step.id),
+    ["p1", "f1", "f1-2"],
+  );
+  assert.equal(clash.privescSteps[2].blocks?.[0].id, "ft");
+  assert.equal(clash.footholdSteps.length, 0);
+  assert.equal(host.footholdSteps[0].id, "f1");
 });

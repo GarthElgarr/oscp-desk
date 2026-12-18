@@ -170,9 +170,11 @@ function uniqueId(id: string, seen: Set<string>): string {
 function asBlock(value: unknown, seen: Set<string>): StepBlock | null {
   if (!value || typeof value !== "object") return null;
   const row = value as Partial<StepBlock> & { kind?: string };
-  if (typeof row.id !== "string" || row.id.length === 0 || typeof row.kind !== "string") return null;
+  if (typeof row.id !== "string" || row.id.length === 0 || typeof row.kind !== "string")
+    return null;
   const id = uniqueId(row.id, seen);
-  if (row.kind === "text") return { id, kind: "text", text: textOf((row as Partial<TextBlock>).text) };
+  if (row.kind === "text")
+    return { id, kind: "text", text: textOf((row as Partial<TextBlock>).text) };
   if (row.kind === "code") {
     const code = row as Partial<CodeBlock>;
     return {
@@ -210,14 +212,12 @@ function parseBlocks(value: unknown): StepBlock[] {
 export function legacyBlocks(stepId: string, text: string, shots: ShotMeta[]): StepBlock[] {
   return [
     { id: `${stepId}-text`, kind: "text", text },
-    ...shots.map(
-      (shot): ShotBlock => ({
-        id: `${stepId}-shot-${shot.id}`,
-        kind: "shot",
-        shotId: shot.id,
-        caption: shot.caption,
-      }),
-    ),
+    ...shots.map((shot): ShotBlock => ({
+      id: `${stepId}-shot-${shot.id}`,
+      kind: "shot",
+      shotId: shot.id,
+      caption: shot.caption,
+    })),
   ];
 }
 
@@ -273,6 +273,7 @@ export function httpUrl(value: string): string | null {
   return url.href;
 }
 
+/** Swap a block with its neighbour. Text, code, a reference, and a screenshot all move the same way. */
 export function moveBlock(blocks: StepBlock[], id: string, dir: -1 | 1): StepBlock[] {
   const index = blocks.findIndex((block) => block.id === id);
   const next = index + dir;
@@ -449,7 +450,11 @@ function unusedHostId(hosts: readonly { id: string }[], requested: string): stri
  * REACHED, Complete, and kind stay as they are. A host with no matching IP is
  * appended as a blank standalone.
  */
-export function sendHostToReport(report: ExamReport, source: ReportHostSend, id: string): SendHostResult {
+export function sendHostToReport(
+  report: ExamReport,
+  source: ReportHostSend,
+  id: string,
+): SendHostResult {
   const ip = source.ip.trim();
   if (!ip) return { report, outcome: "skipped", hostId: "" };
   const hostname = source.hostname.trim();
@@ -601,6 +606,114 @@ export function moveStep(steps: WalkStep[], id: string, dir: -1 | 1): WalkStep[]
   const copy = [...steps];
   [copy[index], copy[next]] = [copy[next], copy[index]];
   return copy;
+}
+
+export function isPhaseKey(value: string): value is PhaseKey {
+  return value === "enumeration" || value === "foothold" || value === "privesc";
+}
+
+/** A block lands on an existing step, or on a new step when `create` is set. */
+export type BlockDestination = {
+  phase: PhaseKey;
+  stepId: string;
+  create?: boolean;
+};
+
+function withUniqueBlockId(blocks: readonly StepBlock[], block: StepBlock): StepBlock {
+  const id = uniqueId(block.id, new Set(blocks.map((item) => item.id)));
+  return id === block.id ? block : { ...block, id };
+}
+
+function withUniqueStepId(steps: readonly WalkStep[], step: WalkStep): WalkStep {
+  const id = uniqueId(step.id, new Set(steps.map((item) => item.id)));
+  return id === step.id ? step : { ...step, id };
+}
+
+/** Append `block` to `stepId`, or add a step when `create` is set. Null when that step is missing. */
+function placeBlock(
+  steps: readonly WalkStep[],
+  stepId: string,
+  block: StepBlock,
+  create: boolean,
+): WalkStep[] | null {
+  const index = steps.findIndex((step) => step.id === stepId);
+  if (index < 0 || create) {
+    if (index < 0 && !create) return null;
+    const id = uniqueId(stepId, new Set(steps.map((step) => step.id)));
+    const placed = withUniqueBlockId([], block);
+    return [...steps, withStepBlocks({ id, text: "", shots: [] }, [placed])];
+  }
+  const step = steps[index];
+  const blocks = stepBlocks(step);
+  const placed = withUniqueBlockId(blocks, block);
+  return steps.map((item, itemIndex) =>
+    itemIndex === index ? withStepBlocks(step, [...blocks, placed]) : item,
+  );
+}
+
+/**
+ * Move one block onto another step in this host, appended at the end of that step.
+ * The same host comes back when the block is missing, the destination step is missing,
+ * or the block is already in that step. A new step is added only when `create` is set.
+ * Text, code, the reference, and the screenshot are kept. A colliding block id is suffixed.
+ */
+export function moveBlockToStep(
+  host: HostReport,
+  from: { phase: PhaseKey; stepId: string },
+  blockId: string,
+  to: BlockDestination,
+): HostReport {
+  if (from.phase === to.phase && from.stepId === to.stepId && !to.create) return host;
+  const sourceSteps = phaseSteps(host, from.phase);
+  const sourceIndex = sourceSteps.findIndex((step) => step.id === from.stepId);
+  if (sourceIndex < 0) return host;
+  const sourceBlocks = stepBlocks(sourceSteps[sourceIndex]);
+  const block = sourceBlocks.find((item) => item.id === blockId);
+  if (!block) return host;
+  const sourceUpdated = withStepBlocks(
+    sourceSteps[sourceIndex],
+    sourceBlocks.filter((item) => item.id !== blockId),
+  );
+  if (from.phase === to.phase) {
+    const edited = sourceSteps.map((step, index) => (index === sourceIndex ? sourceUpdated : step));
+    const placed = placeBlock(edited, to.stepId, block, Boolean(to.create));
+    if (!placed) return host;
+    return withPhaseSteps(host, from.phase, placed);
+  }
+  const placed = placeBlock(phaseSteps(host, to.phase), to.stepId, block, Boolean(to.create));
+  if (!placed) return host;
+  const nextSource = sourceSteps.map((step, index) =>
+    index === sourceIndex ? sourceUpdated : step,
+  );
+  return withPhaseSteps(withPhaseSteps(host, from.phase, nextSource), to.phase, placed);
+}
+
+/**
+ * Move one whole step onto the end of another phase.
+ * The same host comes back when the step is missing or already in that phase.
+ * Blocks stay in order. A colliding step id is suffixed.
+ */
+export function moveStepToPhase(
+  host: HostReport,
+  fromPhase: PhaseKey,
+  stepId: string,
+  toPhase: PhaseKey,
+): HostReport {
+  if (fromPhase === toPhase) return host;
+  const source = phaseSteps(host, fromPhase);
+  const index = source.findIndex((step) => step.id === stepId);
+  if (index < 0) return host;
+  const dest = phaseSteps(host, toPhase);
+  const moved = withUniqueStepId(dest, source[index]);
+  return withPhaseSteps(
+    withPhaseSteps(
+      host,
+      fromPhase,
+      source.filter((step) => step.id !== stepId),
+    ),
+    toPhase,
+    [...dest, moved],
+  );
 }
 
 /** Swap a screenshot with its neighbour. The same array comes back at either end. */
@@ -772,7 +885,12 @@ export function addShotMeta(host: HostReport, target: ShotTarget, shot: ShotMeta
         target.phase,
         steps.map((step) => {
           if (step.id !== target.stepId) return step;
-          const block: ShotBlock = { id: shot.id, kind: "shot", shotId: shot.id, caption: shot.caption };
+          const block: ShotBlock = {
+            id: shot.id,
+            kind: "shot",
+            shotId: shot.id,
+            caption: shot.caption,
+          };
           if (!Array.isArray(step.blocks)) return { ...step, shots: [...step.shots, shot] };
           return withStepBlocks(step, [...step.blocks, block]);
         }),
