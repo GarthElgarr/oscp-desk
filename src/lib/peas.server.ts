@@ -5,6 +5,8 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync } from "node:zlib";
 import { STANDARD_UPLOADS, peasBytesOk, peasHostOk, pickAsset, type StandardUpload } from "./peas";
+import { isPivotAgent, pivotAssetPattern, type PivotArchConfig } from "./pivot-arch.ts";
+import { readPivotArch } from "./pivot-arch.server.ts";
 import { writePrivateFileAsync } from "./private-file.ts";
 import { uploadsRoot } from "./uploads.server";
 
@@ -46,7 +48,9 @@ async function releaseAssets(repo: string): Promise<Asset[] | string> {
     signal: AbortSignal.timeout(20_000),
   });
   if (!response.ok) return `GitHub returned ${response.status}`;
-  const body = (await response.json()) as { assets?: { name?: unknown; browser_download_url?: unknown }[] };
+  const body = (await response.json()) as {
+    assets?: { name?: unknown; browser_download_url?: unknown }[];
+  };
   if (!Array.isArray(body.assets)) return "GitHub did not list the release files";
   const assets: Asset[] = [];
   for (const item of body.assets) {
@@ -57,7 +61,11 @@ async function releaseAssets(repo: string): Promise<Asset[] | string> {
   return assets;
 }
 
-async function unpack(pack: "gzip" | "zip" | "tar", bytes: Buffer, want: string): Promise<Buffer | string> {
+async function unpack(
+  pack: "gzip" | "zip" | "tar",
+  bytes: Buffer,
+  want: string,
+): Promise<Buffer | string> {
   if (pack === "gzip") {
     try {
       return gunzipSync(bytes);
@@ -86,7 +94,19 @@ async function unpack(pack: "gzip" | "zip" | "tar", bytes: Buffer, want: string)
   }
 }
 
-async function sourceUrl(item: StandardUpload, cache: Map<string, Asset[] | string>): Promise<{ url: string } | { error: string }> {
+function releasePattern(
+  item: Exclude<StandardUpload, { pack: "raw" }>,
+  arches: PivotArchConfig,
+): string | null {
+  if (!isPivotAgent(item.name)) return item.asset;
+  return pivotAssetPattern(item.name, arches[item.name]);
+}
+
+async function sourceUrl(
+  item: StandardUpload,
+  cache: Map<string, Asset[] | string>,
+  arches: PivotArchConfig,
+): Promise<{ url: string } | { error: string }> {
   if (item.pack === "raw") return { url: item.url };
   let assets = cache.get(item.repo);
   if (!assets) {
@@ -94,34 +114,50 @@ async function sourceUrl(item: StandardUpload, cache: Map<string, Asset[] | stri
     cache.set(item.repo, assets);
   }
   if (typeof assets === "string") return { error: `${item.name}: ${assets}` };
+  const pattern = releasePattern(item, arches);
+  const arch = isPivotAgent(item.name) ? arches[item.name] : "amd64";
+  if (!pattern) return { error: `${item.name}: ${arch} is not a published architecture` };
   const name = pickAsset(
     assets.map((asset) => asset.name),
-    item.asset,
+    pattern,
   );
   const asset = assets.find((item) => item.name === name);
-  if (!asset) return { error: `${item.name}: the latest release has no matching 64-bit file` };
+  if (!asset) return { error: `${item.name}: the latest release has no matching ${arch} file` };
   return { url: asset.url };
 }
 
-async function one(root: string, item: StandardUpload, force: boolean, cache: Map<string, Asset[] | string>): Promise<string> {
+async function one(
+  root: string,
+  item: StandardUpload,
+  force: boolean,
+  cache: Map<string, Asset[] | string>,
+  arches: PivotArchConfig,
+): Promise<string> {
   const dest = path.join(root, item.name);
   if (!force) {
     const existing = await stat(dest).catch(() => null);
-    if (existing?.isFile() && existing.size > 4096) return `${item.name}: already in the uploads folder`;
+    if (existing?.isFile() && existing.size > 4096)
+      return `${item.name}: already in the uploads folder`;
   }
   try {
-    const found = await sourceUrl(item, cache);
+    const found = await sourceUrl(item, cache, arches);
     if ("error" in found) return found.error;
-    const response = await fetch(found.url, { redirect: "follow", signal: AbortSignal.timeout(120_000) });
+    const response = await fetch(found.url, {
+      redirect: "follow",
+      signal: AbortSignal.timeout(120_000),
+    });
     if (!response.ok) return `${item.name}: the download returned ${response.status}`;
-    if (!peasHostOk(response.url)) return `${item.name}: the download left an allowed host, so it was not saved`;
+    if (!peasHostOk(response.url))
+      return `${item.name}: the download left an allowed host, so it was not saved`;
     const downloaded = Buffer.from(await response.arrayBuffer());
     const head = downloaded.subarray(0, 80);
     const text = head.toString("latin1").toLowerCase();
-    if (text.startsWith("<!") || text.includes("<html")) return `${item.name}: the download was a web page, so it was not saved`;
+    if (text.startsWith("<!") || text.includes("<html"))
+      return `${item.name}: the download was a web page, so it was not saved`;
     const bytes = item.pack === "raw" ? downloaded : await unpack(item.pack, downloaded, item.name);
     if (typeof bytes === "string") return `${item.name}: ${bytes}`;
-    if (!peasBytesOk(item.name, bytes.length, bytes.subarray(0, 80))) return `${item.name}: the download was not the binary, so it was not saved`;
+    if (!peasBytesOk(item.name, bytes.length, bytes.subarray(0, 80)))
+      return `${item.name}: the download was not the binary, so it was not saved`;
     await writePrivateFileAsync(dest, bytes);
     return `${item.name}: saved (${Math.round(bytes.length / 1024)} KB)`;
   } catch (err) {
@@ -134,8 +170,9 @@ async function one(root: string, item: StandardUpload, force: boolean, cache: Ma
 export async function ensureStandardUploads(force = false): Promise<PeasResult> {
   const root = uploadsRoot();
   await mkdir(root, { recursive: true });
+  const arches = await readPivotArch();
   const cache = new Map<string, Asset[] | string>();
   const lines: string[] = [];
-  for (const item of STANDARD_UPLOADS) lines.push(await one(root, item, force, cache));
+  for (const item of STANDARD_UPLOADS) lines.push(await one(root, item, force, cache, arches));
   return { lines };
 }
