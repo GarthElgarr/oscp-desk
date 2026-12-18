@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { lstat, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, test } from "node:test";
@@ -154,7 +154,9 @@ describe("file host index", { concurrency: false }, () => {
       assert.doesNotMatch(remoteBody, /192\.0\.2\.26/);
       assert.doesNotMatch(remoteBody, /<img/);
       assert.doesNotMatch(remoteBody, /<link\b/i);
-      assert.doesNotMatch(remoteBody, /<script\b/i);
+      assert.match(remoteBody, /<script>/);
+      assert.doesNotMatch(remoteBody, /<script\b[^>]*\bsrc\s*=/i);
+      assert.match(remoteBody, /id="file-find"/);
       assert.equal(/https?:\/\//.test(remoteBody), false);
 
       const mappedLocal = await serveFileRequest({
@@ -387,7 +389,9 @@ describe("file host index", { concurrency: false }, () => {
       assert.match(remoteBody, />custom</);
       assert.match(remoteBody, /Kerberos Security/);
       assert.doesNotMatch(remoteBody, /<form\b/);
-      assert.doesNotMatch(remoteBody, /<input\b/);
+      assert.match(remoteBody, /id="file-find"/);
+      assert.doesNotMatch(remoteBody, /<input type="file"/);
+      assert.doesNotMatch(remoteBody, /name="folder"/);
       assert.doesNotMatch(remoteBody, /<h2>Connections<\/h2>/);
       assert.doesNotMatch(remoteBody, /<h2>Folders<\/h2>/);
       assert.doesNotMatch(remoteBody, /<h2>Upload<\/h2>/);
@@ -395,7 +399,7 @@ describe("file host index", { concurrency: false }, () => {
       assert.equal(remoteBody.includes(custom), false);
       assert.equal(remoteBody.includes(home), false);
       assert.doesNotMatch(remoteBody, /192\.0\.2\.30/);
-      assert.doesNotMatch(remoteBody, /<script\b/i);
+      assert.doesNotMatch(remoteBody, /<script\b[^>]*\bsrc\s*=/i);
 
       const local = await serveFileRequest({
         method: "GET",
@@ -441,6 +445,103 @@ describe("file host index", { concurrency: false }, () => {
       });
       assert.equal(fallbackGone.status, 404);
       assert.equal(await readFile(path.join(custom, "dropped.txt"), "utf8"), "uploaded");
+    } finally {
+      clearConnectionLog();
+      delete process.env.OSCP_UPLOADS;
+      delete process.env.OSCP_FILE_HOST_CONFIG;
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+
+  test("the file search bar renders for local and remote viewers without loopback controls", async () => {
+    const home = await mkdtemp(path.join(tmpdir(), "oscp-file-host-find-"));
+    const dir = path.join(home, "uploads");
+    const custom = path.join(home, "transfer");
+    process.env.OSCP_UPLOADS = dir;
+    process.env.OSCP_FILE_HOST_CONFIG = path.join(home, "config.json");
+    clearConnectionLog();
+    try {
+      const saved = await postForm({ action: "set-folder", folder: custom });
+      assert.equal(saved.status, 303);
+      await mkdir(dir, { recursive: true });
+      await writeFile(path.join(dir, "note.txt"), "hello");
+      await writeFile(path.join(dir, "Readme.MD"), "case");
+      await writeFile(path.join(dir, "<script>.txt"), "nope");
+      await writeFile(path.join(custom, "widget.bin"), "bin");
+
+      const remote = await serveFileRequest({
+        method: "GET",
+        url: "/",
+        remoteAddress: "192.0.2.77",
+        userAgent: "curl/8.0",
+      });
+      const remoteBody = String(remote.body);
+      assert.equal(remote.status, 200);
+      assert.equal(remoteBody.match(/Kerberos Security/g)?.length, 3);
+      assert.match(remoteBody, /<h2>Files<\/h2><div class="finder" role="search">/);
+      assert.match(remoteBody, /<input id="file-find" type="search" placeholder="Name or folder"/);
+      assert.match(remoteBody, /id="file-find-clear">Clear</);
+      assert.match(remoteBody, /id="file-find-count"[^>]*>4 files</);
+      assert.match(remoteBody, /id="file-find-empty" hidden/);
+      assert.match(remoteBody, /No files match\./);
+      assert.match(remoteBody, /<table id="files">/);
+      assert.match(remoteBody, />default</);
+      assert.match(remoteBody, />custom</);
+      assert.match(remoteBody, /Readme\.MD/);
+      assert.match(remoteBody, /widget\.bin/);
+      assert.match(remoteBody, /&lt;script&gt;\.txt/);
+      assert.equal(remoteBody.match(/<script\b/gi)?.length, 1);
+      assert.equal(remoteBody.match(/<\/script>/gi)?.length, 1);
+      assert.equal(remoteBody.match(/<input\b/gi)?.length, 1);
+      assert.equal(remoteBody.match(/<button\b/gi)?.length, 1);
+      assert.doesNotMatch(remoteBody, /<script\b[^>]*\bsrc\s*=/i);
+      assert.doesNotMatch(remoteBody, /<link\b/i);
+      assert.doesNotMatch(remoteBody, /<form\b/);
+      assert.doesNotMatch(remoteBody, /<input type="file"/);
+      assert.doesNotMatch(remoteBody, /name="folder"/);
+      assert.doesNotMatch(remoteBody, /name="target"/);
+      assert.doesNotMatch(remoteBody, /<h2>Connections<\/h2>/);
+      assert.doesNotMatch(remoteBody, /<h2>Folders<\/h2>/);
+      assert.doesNotMatch(remoteBody, /<h2>Upload<\/h2>/);
+      assert.equal(remoteBody.includes(dir), false);
+      assert.equal(remoteBody.includes(custom), false);
+      assert.equal(remoteBody.includes(home), false);
+      assert.doesNotMatch(remoteBody, /192\.0\.2\.77/);
+      assert.equal(/https?:\/\//.test(remoteBody), false);
+      const script = remoteBody.slice(remoteBody.indexOf("<script>") + "<script>".length, remoteBody.lastIndexOf("</script>"));
+      assert.match(script, /toLowerCase/);
+      assert.match(script, /Escape/);
+      assert.match(script, /file-find/);
+      assert.match(script, /matches/);
+      assert.doesNotMatch(script, /innerHTML/);
+      assert.doesNotMatch(script, /eval\(/);
+      assert.equal(script.includes(dir), false);
+      assert.equal(script.includes(home), false);
+      assert.doesNotMatch(script, /127\.0\.0\.1/);
+
+      const local = await serveFileRequest({
+        method: "GET",
+        url: "/",
+        remoteAddress: "127.0.0.1",
+        userAgent: "desk",
+      });
+      const localBody = String(local.body);
+      assert.match(localBody, /<input id="file-find" type="search" placeholder="Name or folder"/);
+      assert.match(localBody, /id="file-find-clear">Clear</);
+      assert.match(localBody, /id="file-find-count"[^>]*>4 files</);
+      assert.match(localBody, /<h2>Folders<\/h2>/);
+      assert.match(localBody, /<h2>Upload<\/h2>/);
+      assert.match(localBody, /<h2>Connections<\/h2>/);
+      assert.match(localBody, /type="file"/);
+      assert.match(localBody, /name="folder"/);
+      assert.match(localBody, new RegExp(escapeRegExp(dir)));
+      assert.match(localBody, new RegExp(escapeRegExp(custom)));
+      assert.match(localBody, /192\.0\.2\.77/);
+      assert.equal(localBody.match(/Kerberos Security/g)?.length, 3);
+      assert.equal(localBody.match(/<script\b/gi)?.length, 1);
+      assert.doesNotMatch(localBody, /<script\b[^>]*\bsrc\s*=/i);
+      assert.match(localBody, /&lt;script&gt;\.txt/);
+      assert.doesNotMatch(localBody, /<img/);
     } finally {
       clearConnectionLog();
       delete process.env.OSCP_UPLOADS;

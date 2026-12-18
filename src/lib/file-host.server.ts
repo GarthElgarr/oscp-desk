@@ -225,7 +225,7 @@ code.dir { color: #e7f6ee; overflow-wrap: anywhere; }
 form.stack { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; margin: 0 0 12px; }
 label.field { display: flex; flex-direction: column; gap: 4px; min-width: 12rem; flex: 1; color: #8eaa9c; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; }
 label.check { display: flex; gap: 8px; align-items: center; min-height: 36px; color: #8eaa9c; font-size: 12px; letter-spacing: 0.04em; text-transform: none; }
-input[type="text"], select {
+input[type="text"], input[type="search"], select {
   min-height: 36px;
   width: 100%;
   background: #0c1412;
@@ -255,6 +255,42 @@ button.warn:hover { background: rgba(212, 160, 84, 0.1); }
 .badge { display: inline-block; border: 1px solid #1a3c36; padding: 1px 6px; letter-spacing: 0.12em; text-transform: uppercase; font-size: 10px; }
 .badge.default { color: #3df0ff; border-color: rgba(61, 240, 255, 0.7); }
 .badge.custom { color: #d4a054; border-color: rgba(212, 160, 84, 0.8); }
+.finder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  background: #070b0a;
+  border: 1px solid rgba(61, 240, 255, 0.4);
+  box-shadow: 0 0 0 1px rgba(125, 202, 160, 0.28), 0 0 16px rgba(61, 240, 255, 0.05);
+}
+.finder label {
+  margin: 0;
+  color: #3df0ff;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  text-shadow: 0 0 10px rgba(61, 240, 255, 0.45);
+}
+.finder input[type="search"] {
+  flex: 1 1 16rem;
+  width: auto;
+  min-width: 12rem;
+  background: #0c1412;
+  appearance: none;
+}
+.finder input[type="search"]:focus {
+  outline: none;
+  border-color: #3df0ff;
+  box-shadow: 0 0 0 1px rgba(61, 240, 255, 0.4);
+}
+.finder input[type="search"]::placeholder { color: #5d756a; }
+.finder input[type="search"]::-webkit-search-cancel-button,
+.finder input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
+.find-count { margin: 0; color: #8eaa9c; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap; }
+tr[hidden] { display: none; }
 footer { display: flex; justify-content: space-between; gap: 12px; margin: 22px 0 8px; padding-top: 12px; border-top: 1px solid #1a3c36; color: #8eaa9c; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; }
 @media (max-width: 640px) {
   header { flex-direction: column; align-items: flex-start; }
@@ -284,13 +320,88 @@ function localControls(listing: HostedFiles, error: string): string {
   return `<h2>Folders</h2><p class="hint">Drop files into either folder on this machine. They show up in the table below.</p><p class="dir-line"><span class="badge default">default</span> <code class="dir">${escape(listing.root)}</code></p><p class="dir-line"><span class="badge custom">custom</span> ${custom}</p>${notice ? `<p class="err">${escape(notice)}</p>` : ""}<form class="stack" method="post" action="/"><input type="hidden" name="action" value="set-folder"><label class="field">Custom folder<input type="text" name="folder" value="${escape(listing.customRoot)}" placeholder="/tmp/transfer" spellcheck="false" autocomplete="off"></label><button type="submit">Save custom folder</button></form><form class="stack" method="post" action="/"><input type="hidden" name="action" value="clear-folder"><button class="warn" type="submit">Clear custom folder</button></form><h2>Upload</h2><p class="hint">${uploadHint}</p><form class="stack" method="post" action="/" enctype="multipart/form-data"><input type="hidden" name="action" value="upload"><label class="field">Destination<select name="target">${customOption}</select></label><label class="field">Files<input type="file" name="file" multiple></label><label class="check"><input type="checkbox" name="overwrite" value="1"> Replace an existing file</label><button type="submit">Upload</button></form>`;
 }
 
+/** Inline filter for the files table. It is the same on loopback and remote pages. */
+const FILE_FIND_SCRIPT = `(function () {
+  var input = document.getElementById("file-find");
+  var table = document.getElementById("files");
+  var clearBtn = document.getElementById("file-find-clear");
+  var count = document.getElementById("file-find-count");
+  var none = document.getElementById("file-find-empty");
+  if (!input || !table || !table.tBodies[0]) return;
+  var body = table.tBodies[0];
+
+  function apply() {
+    var query = input.value.trim().toLowerCase();
+    var shown = 0;
+    var total = 0;
+    var rows = body.rows;
+    for (var i = 0; i < rows.length; i++) {
+      var row = rows[i];
+      if (row === none) continue;
+      var nameCell = row.cells[0];
+      var folderCell = row.cells[1];
+      if (!nameCell || !folderCell || nameCell.colSpan > 1) {
+        row.hidden = query.length > 0;
+        continue;
+      }
+      total += 1;
+      var name = (nameCell.textContent || "").toLowerCase();
+      var folder = (folderCell.textContent || "").toLowerCase();
+      var hit = query.length === 0 || name.indexOf(query) !== -1 || folder.indexOf(query) !== -1;
+      row.hidden = !hit;
+      if (hit) shown += 1;
+    }
+    if (none) none.hidden = !(query.length > 0 && shown === 0);
+    if (!count) return;
+    if (query.length === 0) count.textContent = total === 1 ? "1 file" : total + " files";
+    else count.textContent = shown === 1 ? "1 match" : shown + " matches";
+  }
+
+  input.addEventListener("input", apply);
+  if (clearBtn) {
+    clearBtn.addEventListener("click", function () {
+      input.value = "";
+      apply();
+      input.focus();
+    });
+  }
+  document.addEventListener("keydown", function (event) {
+    var target = event.target;
+    var tag = target && target.tagName;
+    var typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+    if (event.key === "/" && !typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      event.preventDefault();
+      input.focus();
+      input.select();
+    }
+  });
+  input.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape" && event.key !== "Esc") return;
+    event.preventDefault();
+    if (input.value) {
+      input.value = "";
+      apply();
+    } else input.blur();
+  });
+  apply();
+})();`;
+
+function fileCountLabel(total: number): string {
+  return total === 1 ? "1 file" : `${total} files`;
+}
+
+function fileFinder(total: number): string {
+  return `<div class="finder" role="search"><label for="file-find">Find</label><input id="file-find" type="search" placeholder="Name or folder" spellcheck="false" autocomplete="off" autocapitalize="off" enterkeyhint="search" aria-controls="files"><button type="button" id="file-find-clear">Clear</button><p class="find-count" id="file-find-count" aria-live="polite">${fileCountLabel(total)}</p></div>`;
+}
+
 function indexHtml(listing: HostedFiles, local: boolean, error: string): string {
   const rows = listing.files.length
     ? listing.files.map(fileRow).join("")
-    : `<tr><td class="empty" colspan="4">The folder is empty.</td></tr>`;
+    : `<tr class="empty"><td class="empty" colspan="4">The folder is empty.</td></tr>`;
   const controls = local ? localControls(listing, error) : "";
   const connections = local ? connectionsTable() : "";
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>File transfer</title><style>${INDEX_STYLE}</style></head><body><div class="wrap"><div class="frame"><span class="tick tl"></span><span class="tick tr"></span><span class="tick bl"></span><span class="tick br"></span><header><div><p class="kicker">Kerberos Security</p><h1>File transfer</h1><p class="lede">These files are served for transfer. Default files stay at /name. Custom files are at /custom/name, and also at /name when the default folder does not already have that file.</p></div><p class="stamp">Kerberos Security</p></header>${controls}<h2>Files</h2><div class="scroll"><table><thead><tr><th>Name</th><th>Folder</th><th>Size</th><th>Get</th></tr></thead><tbody>${rows}</tbody></table></div>${connections}<footer><span>Kerberos Security</span><span>File host</span></footer></div></div></body></html>`;
+  const bodyRows = `${rows}<tr id="file-find-empty" hidden><td class="empty" colspan="4">No files match.</td></tr>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>File transfer</title><style>${INDEX_STYLE}</style></head><body><div class="wrap"><div class="frame"><span class="tick tl"></span><span class="tick tr"></span><span class="tick bl"></span><span class="tick br"></span><header><div><p class="kicker">Kerberos Security</p><h1>File transfer</h1><p class="lede">These files are served for transfer. Default files stay at /name. Custom files are at /custom/name, and also at /name when the default folder does not already have that file.</p></div><p class="stamp">Kerberos Security</p></header>${controls}<h2>Files</h2>${fileFinder(listing.files.length)}<div class="scroll"><table id="files"><thead><tr><th>Name</th><th>Folder</th><th>Size</th><th>Get</th></tr></thead><tbody>${bodyRows}</tbody></table></div>${connections}<footer><span>Kerberos Security</span><span>File host</span></footer></div></div><script>${FILE_FIND_SCRIPT}</script></body></html>`;
 }
 
 function remember(
