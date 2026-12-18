@@ -24,6 +24,21 @@ import { JobList } from "@/components/job-list";
 import { getExam, getExamServer, subscribeExam } from "@/lib/exam-lock";
 import { previewPathPrefix } from "@/lib/preview-path-prefix";
 import { clearJobs, clearRunsAndLoot, getJobs, getJobsServer, subscribeJobs, syncJobs } from "@/lib/live-jobs";
+import { CardBackupBar } from "@/components/card-backup-bar";
+import { CardEditForm, EditCardButton, EditedPill } from "@/components/card-edit-controls";
+import { useCardEditor } from "@/components/use-card-editor";
+import {
+  cardKey,
+  cardSearchText,
+  getCardEdits,
+  getCardEditsServer,
+  mergeCard,
+  resetCard,
+  saveCard,
+  subscribeCardEdits,
+  techniqueFields,
+  type CardOverride,
+} from "@/lib/card-edits";
 
 const WHY: Record<string, string> = { ...BASE_WHY, ...SERVICE_WHY, ...API_WHY };
 
@@ -222,6 +237,7 @@ export function MethodDesk() {
   const [ready, setReady] = useState(false);
   const [openSource, setOpenSource] = useState<string | null>(null);
   const exam = useSyncExternalStore(subscribeExam, getExam, getExamServer);
+  const edits = useSyncExternalStore(subscribeCardEdits, getCardEdits, getCardEditsServer);
   const [openCard, setOpenCard] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmRuns, setConfirmRuns] = useState(false);
@@ -411,18 +427,23 @@ export function MethodDesk() {
       if (matchesAll(`${place.label} ${place.blob}`, q)) found.push(place);
     }
     for (const item of TECHNIQUES) {
-      const blob = `${item.section} ${item.title} ${item.look} ${item.cmd}`;
+      const view = mergeCard(techniqueFields(item, WHY[item.id] ?? ""), edits[cardKey("method", item.id)]);
+      const blob = cardSearchText(item.section, view);
       if (!matchesAll(blob, q)) continue;
-      found.push({ key: `card-${item.id}`, label: item.title, section: item.section, anchor: `card-${item.id}`, blob, cardId: item.id });
+      found.push({ key: `card-${item.id}`, label: view.title, section: item.section, anchor: `card-${item.id}`, blob, cardId: item.id });
     }
     for (const item of LAB_SCRIPTS) {
-      const blob = `${item.title} ${item.file} ${item.look}`;
+      const view = mergeCard(
+        techniqueFields({ ...item, cmd: item.run }, WHY[item.id] ?? ""),
+        edits[cardKey("method", item.id)],
+      );
+      const blob = cardSearchText("Scripts", view);
       if (!matchesAll(blob, q)) continue;
-      found.push({ key: `script-${item.id}`, label: item.title, section: "Scripts", anchor: `script-${item.id}`, blob, cardId: item.id });
+      found.push({ key: `script-${item.id}`, label: view.title, section: "Scripts", anchor: `script-${item.id}`, blob, cardId: item.id });
     }
     found.sort((a, b) => hitScore(b.label, q) - hitScore(a.label, q));
     return found;
-  }, [query]);
+  }, [query, edits]);
 
   function openSearch(hit: SearchHit) {
     setQuery("");
@@ -508,6 +529,7 @@ export function MethodDesk() {
               ) : null}
             </div>
           </div>
+          <CardBackupBar />
           <div className="relative flex flex-col gap-2 sm:flex-row">
             <div className="relative min-w-0 flex-1">
               <label className="flex items-center gap-2 rounded-lg border border-border bg-bg px-3 py-2">
@@ -718,6 +740,8 @@ export function MethodDesk() {
             <ScriptCard
               key={s.id}
               item={s}
+              why={WHY[s.id] ?? ""}
+              override={edits[cardKey("method", s.id)]}
               open={openCard === s.id}
               checked={done.has(s.id)}
               unsure={unsure.has(s.id)}
@@ -736,6 +760,8 @@ export function MethodDesk() {
               <Card
                 key={t.id}
                 item={t}
+                why={WHY[t.id] ?? ""}
+                override={edits[cardKey("method", t.id)]}
                 open={openCard === t.id}
                 checked={done.has(t.id)}
                 unsure={unsure.has(t.id)}
@@ -743,7 +769,12 @@ export function MethodDesk() {
                 onOpen={() => setOpenCard((id) => (id === t.id ? null : t.id))}
                 onToggle={() => toggle(t.id)}
                 onUnsure={() => toggleUnsure(t.id)}
-                onCopy={() => copy(t.id, t.cmd)}
+                onCopy={() =>
+                  copy(
+                    t.id,
+                    mergeCard(techniqueFields(t, WHY[t.id] ?? ""), edits[cardKey("method", t.id)]).cmd,
+                  )
+                }
                 links={CARD_LINKS[t.id] ?? []}
                 onJump={jumpTo}
               />
@@ -757,6 +788,8 @@ export function MethodDesk() {
 
 function ScriptCard({
   item,
+  why,
+  override,
   open,
   checked,
   unsure,
@@ -770,6 +803,8 @@ function ScriptCard({
   onToggleSource,
 }: {
   item: LabScript;
+  why: string;
+  override: CardOverride | undefined;
   open: boolean;
   checked: boolean;
   unsure: boolean;
@@ -782,6 +817,14 @@ function ScriptCard({
   onDownload: () => void;
   onToggleSource: () => void;
 }) {
+  const factory = useMemo(() => techniqueFields({ ...item, cmd: item.run }, why), [item, why]);
+  const editor = useCardEditor(
+    factory,
+    override,
+    (draft) => saveCard(cardKey("method", item.id), factory, draft),
+    () => resetCard(cardKey("method", item.id)),
+  );
+  const [runCopied, setRunCopied] = useState(false);
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
     if (open) ref.current?.scrollIntoView({ block: "nearest" });
@@ -791,22 +834,36 @@ function ScriptCard({
       <div className="flex items-stretch">
         <button
           type="button"
-          onClick={onOpen}
+          onClick={() => {
+            if (open) editor.setEditing(false);
+            onOpen();
+          }}
           aria-expanded={open}
           className="flex min-h-14 min-w-0 flex-1 items-start gap-3 px-4 py-3 text-left"
         >
           <ChevronDown className={"mt-1 size-4 shrink-0 text-muted " + (open ? "rotate-180" : "")} aria-hidden="true" />
           <span className="min-w-0">
             <span className="block font-mono text-xs text-primary">Scripts</span>
-            <span className="block text-lg font-semibold text-fg">{item.title}</span>
+            <span className="flex flex-wrap items-center gap-2 text-lg font-semibold text-fg">
+              <span>{editor.view.title}</span>
+              {editor.edited ? <EditedPill /> : null}
+            </span>
             {open ? (
               <span className="mt-1 block break-all font-mono text-xs text-muted">{item.file}</span>
             ) : (
-              <span className="mt-1 line-clamp-2 block text-sm text-muted">{item.look}</span>
+              <span className="mt-1 line-clamp-2 block text-sm text-muted">{editor.view.look}</span>
             )}
           </span>
         </button>
         <div className="flex shrink-0 items-center gap-1 pr-3">
+          {editor.editing ? null : (
+            <EditCardButton
+              onClick={() => {
+                editor.begin();
+                if (!open) onOpen();
+              }}
+            />
+          )}
           <button
             type="button"
             onClick={onToggle}
@@ -839,31 +896,56 @@ function ScriptCard({
       </div>
       {open ? (
       <div className="flex flex-col gap-4 border-t border-border px-4 py-4">
-        <Block label="What this check is" body={item.look} />
+        {editor.editing ? (
+          <CardEditForm
+            draft={editor.draft}
+            onChange={editor.setField}
+            onSave={editor.save}
+            onCancel={editor.cancel}
+            onReset={editor.reset}
+          />
+        ) : (
+        <>
+        <Block label="What this check is" body={editor.view.look} />
         <div>
-          <p className="font-mono text-xs tracking-wide text-muted">RUN</p>
-          <pre className="mt-2 max-w-full overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-bg p-3 font-mono text-xs leading-relaxed text-fg">
-            {item.run}
+          <div className="mb-2 flex items-center justify-between">
+            <p className="font-mono text-xs tracking-wide text-muted">RUN</p>
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard.writeText(editor.view.cmd).then(() => {
+                  setRunCopied(true);
+                  window.setTimeout(() => setRunCopied(false), 1200);
+                });
+              }}
+              className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs text-muted hover:text-fg"
+            >
+              <Copy className="size-3.5" aria-hidden="true" />
+              {runCopied ? "Copied" : "Copy"}
+            </button>
+          </div>
+          <pre className="max-w-full overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-bg p-3 font-mono text-xs leading-relaxed text-fg">
+            {editor.view.cmd}
           </pre>
-          <WhyBlock id={item.id} />
+          <WhyBlock text={editor.view.why} />
         </div>
         <div className="grid gap-3 md:grid-cols-2">
           <div className="min-w-0 rounded-lg bg-alive-bg p-3">
             <p className="font-mono text-xs text-alive">PURSUE</p>
             <p className="mt-1 text-sm text-muted">You saw something like this. Stay on it.</p>
             <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-fg">
-              {item.alive}
+              {editor.view.alive}
             </pre>
           </div>
           <div className="min-w-0 rounded-lg bg-dead-bg p-3">
             <p className="font-mono text-xs text-dead">STOP</p>
             <p className="mt-1 text-sm text-muted">You saw something like this. Tick it and move on.</p>
             <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-fg">
-              {item.dead}
+              {editor.view.dead}
             </pre>
           </div>
         </div>
-        <Block label="Next" body={item.next} />
+        <Block label="Next" body={editor.view.next} />
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
@@ -895,6 +977,8 @@ function ScriptCard({
             {item.source}
           </pre>
         ) : null}
+        </>
+        )}
       </div>
       ) : null}
     </article>
@@ -931,6 +1015,8 @@ function SectionButton({
 
 function Card({
   item,
+  why,
+  override,
   open,
   checked,
   unsure,
@@ -943,6 +1029,8 @@ function Card({
   onJump,
 }: {
   item: Technique;
+  why: string;
+  override: CardOverride | undefined;
   open: boolean;
   checked: boolean;
   unsure: boolean;
@@ -954,6 +1042,13 @@ function Card({
   links: DeskLink[];
   onJump: (link: DeskLink) => void;
 }) {
+  const factory = useMemo(() => techniqueFields(item, why), [item, why]);
+  const editor = useCardEditor(
+    factory,
+    override,
+    (draft) => saveCard(cardKey("method", item.id), factory, draft),
+    () => resetCard(cardKey("method", item.id)),
+  );
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
     if (open) ref.current?.scrollIntoView({ block: "nearest" });
@@ -963,15 +1058,21 @@ function Card({
       <div className="flex items-stretch">
         <button
           type="button"
-          onClick={onOpen}
+          onClick={() => {
+            if (open) editor.setEditing(false);
+            onOpen();
+          }}
           aria-expanded={open}
           className="flex min-h-14 min-w-0 flex-1 items-start gap-3 px-4 py-3 text-left"
         >
           <ChevronDown className={"mt-1 size-4 shrink-0 text-muted " + (open ? "rotate-180" : "")} aria-hidden="true" />
           <span className="min-w-0">
             <span className="block font-mono text-xs text-primary">{item.section}</span>
-            <span className="block text-lg font-semibold text-fg">{item.title}</span>
-            {open ? null : <span className="mt-1 line-clamp-2 block text-sm text-muted">{item.look}</span>}
+            <span className="flex flex-wrap items-center gap-2 text-lg font-semibold text-fg">
+              <span>{editor.view.title}</span>
+              {editor.edited ? <EditedPill /> : null}
+            </span>
+            {open ? null : <span className="mt-1 line-clamp-2 block text-sm text-muted">{editor.view.look}</span>}
           </span>
         </button>
         <div className="flex shrink-0 flex-col items-end justify-center gap-2 py-2 pr-3">
@@ -986,6 +1087,14 @@ function Card({
             </button>
           ))}
           <div className="flex items-center gap-1">
+            {editor.editing ? null : (
+              <EditCardButton
+                onClick={() => {
+                  editor.begin();
+                  if (!open) onOpen();
+                }}
+              />
+            )}
             <button
               type="button"
               onClick={onToggle}
@@ -1020,7 +1129,17 @@ function Card({
 
       {open ? (
       <div className="flex flex-col gap-4 border-t border-border px-4 py-4">
-        <Block label="What this check is" body={item.look} />
+        {editor.editing ? (
+          <CardEditForm
+            draft={editor.draft}
+            onChange={editor.setField}
+            onSave={editor.save}
+            onCancel={editor.cancel}
+            onReset={editor.reset}
+          />
+        ) : (
+        <>
+        <Block label="What this check is" body={editor.view.look} />
         <div>
           <div className="mb-2 flex items-center justify-between">
             <p className="font-mono text-xs tracking-wide text-muted">COMMAND</p>
@@ -1034,35 +1153,36 @@ function Card({
             </button>
           </div>
           <pre className="max-w-full overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-bg p-3 font-mono text-xs leading-relaxed text-fg">
-            {item.cmd}
+            {editor.view.cmd}
           </pre>
-          <WhyBlock id={item.id} />
+          <WhyBlock text={editor.view.why} />
         </div>
         <div className="grid gap-3 md:grid-cols-2">
           <div className="min-w-0 rounded-lg bg-alive-bg p-3">
             <p className="font-mono text-xs text-alive">PURSUE</p>
             <p className="mt-1 text-sm text-muted">You saw something like this. Stay on it.</p>
             <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-fg">
-              {item.alive}
+              {editor.view.alive}
             </pre>
           </div>
           <div className="min-w-0 rounded-lg bg-dead-bg p-3">
             <p className="font-mono text-xs text-dead">STOP</p>
             <p className="mt-1 text-sm text-muted">You saw something like this. Tick it and move on.</p>
             <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-fg">
-              {item.dead}
+              {editor.view.dead}
             </pre>
           </div>
         </div>
-        <Block label="Next" body={item.next} />
+        <Block label="Next" body={editor.view.next} />
+        </>
+        )}
       </div>
       ) : null}
     </article>
   );
 }
 
-function WhyBlock({ id }: { id: string }) {
-  const text = WHY[id];
+function WhyBlock({ text }: { text: string }) {
   if (!text) return null;
   return (
     <div className="mt-3 rounded-lg bg-raised px-3 py-3">
