@@ -13,11 +13,13 @@ import {
   hostTemplate,
   loadReport,
   httpUrl,
+  isPhaseKey,
   moveBlock,
+  moveBlockToStep,
   moveHost,
-  moveShotBlock,
   moveShots,
   moveStep,
+  moveStepToPhase,
   phaseSteps,
   removeHost as withoutHost,
   stepBlocks,
@@ -86,14 +88,59 @@ import {
 const input = "w-full rounded-lg border border-border bg-bg px-3 py-2 text-sm text-fg outline-none";
 const area = `${input} min-h-28 font-mono text-xs leading-relaxed`;
 const stepArea = `${input} min-h-20 font-mono text-xs leading-relaxed`;
+const moveSelect =
+  "h-11 w-[7.75rem] shrink-0 rounded-lg border border-border bg-bg px-2 text-sm text-muted";
 
-function TextTermField({
-  value,
-  onChange,
+const PHASE_MENU: { phase: PhaseKey; label: string }[] = [
+  { phase: "enumeration", label: "Enumeration" },
+  { phase: "foothold", label: "Initial Access" },
+  { phase: "privesc", label: "Privilege Escalation" },
+];
+
+type PhaseMenu = { phase: PhaseKey; label: string; steps: WalkStep[] }[];
+
+function phaseMenu(host: HostReport): PhaseMenu {
+  return PHASE_MENU.map((item) => ({ ...item, steps: phaseSteps(host, item.phase) }));
+}
+
+function encodeDest(phase: PhaseKey, stepId: string): string {
+  return `${phase}\t${stepId}`;
+}
+
+function decodeDest(value: string): { phase: PhaseKey; stepId: string } | null {
+  const split = value.indexOf("\t");
+  if (split < 0) return null;
+  const phase = value.slice(0, split);
+  if (!isPhaseKey(phase)) return null;
+  return { phase, stepId: value.slice(split + 1) };
+}
+
+function MoveSelect({
+  label,
+  onValue,
+  children,
 }: {
-  value: string;
-  onChange: (text: string) => void;
+  label: string;
+  onValue: (value: string) => void;
+  children: ReactNode;
 }) {
+  return (
+    <select
+      aria-label={label}
+      className={moveSelect}
+      value=""
+      onChange={(event) => {
+        const value = event.target.value;
+        if (value) onValue(value);
+      }}
+    >
+      <option value="">Move to…</option>
+      {children}
+    </select>
+  );
+}
+
+function TextTermField({ value, onChange }: { value: string; onChange: (text: string) => void }) {
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const selection = useRef({ start: 0, end: 0 });
   const pending = useRef<{ start: number; end: number } | null>(null);
@@ -351,6 +398,8 @@ function ShotCards({
 function PhaseWalk({
   label,
   hint,
+  phase,
+  menu,
   intro,
   steps,
   capturing,
@@ -361,6 +410,8 @@ function PhaseWalk({
   onAdd,
   onCommit,
   onMove,
+  onMoveToPhase,
+  onMoveBlockTo,
   onRemove,
   onFile,
   onCapture,
@@ -369,6 +420,8 @@ function PhaseWalk({
 }: {
   label: string;
   hint: string;
+  phase: PhaseKey;
+  menu: PhaseMenu;
   intro: string;
   steps: WalkStep[];
   capturing: boolean;
@@ -379,6 +432,8 @@ function PhaseWalk({
   onAdd: () => void;
   onCommit: (stepId: string, blocks: StepBlock[]) => void;
   onMove: (stepId: string, dir: -1 | 1) => void;
+  onMoveToPhase: (stepId: string, toPhase: PhaseKey) => void;
+  onMoveBlockTo: (stepId: string, blockId: string, to: { phase: PhaseKey; stepId: string }) => void;
   onRemove: (stepId: string) => void;
   onFile: (stepId: string, file: File) => void;
   onCapture: (stepId: string, save: boolean) => void;
@@ -418,6 +473,20 @@ function PhaseWalk({
                 >
                   Down
                 </button>
+                <MoveSelect
+                  label={`Move step ${index + 1} to another phase`}
+                  onValue={(value) => {
+                    if (isPhaseKey(value)) onMoveToPhase(step.id, value);
+                  }}
+                >
+                  {menu
+                    .filter((item) => item.phase !== phase)
+                    .map((item) => (
+                      <option key={item.phase} value={item.phase}>
+                        {item.label}
+                      </option>
+                    ))}
+                </MoveSelect>
                 <button
                   type="button"
                   onClick={() => onRemove(step.id)}
@@ -428,7 +497,10 @@ function PhaseWalk({
               </div>
             </div>
             {blocks.map((block) => (
-              <div key={block.id} className="flex flex-col gap-2 rounded-lg border border-border p-2">
+              <div
+                key={block.id}
+                className="flex flex-col gap-2 rounded-lg border border-border p-2"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-mono text-xs tracking-wide text-muted">
                     {block.kind === "text"
@@ -456,6 +528,34 @@ function PhaseWalk({
                     >
                       Down
                     </button>
+                    <MoveSelect
+                      label={`Move ${
+                        block.kind === "text"
+                          ? "text"
+                          : block.kind === "code"
+                            ? "code"
+                            : block.kind === "shot"
+                              ? "screenshot"
+                              : "reference"
+                      } in step ${index + 1} to another step`}
+                      onValue={(value) => {
+                        const dest = decodeDest(value);
+                        if (dest) onMoveBlockTo(step.id, block.id, dest);
+                      }}
+                    >
+                      {menu.map((item) => (
+                        <optgroup key={item.phase} label={item.label}>
+                          {item.steps.map((target, targetIndex) =>
+                            item.phase === phase && target.id === step.id ? null : (
+                              <option key={target.id} value={encodeDest(item.phase, target.id)}>
+                                {`Step ${targetIndex + 1}`}
+                              </option>
+                            ),
+                          )}
+                          <option value={encodeDest(item.phase, "")}>New step</option>
+                        </optgroup>
+                      ))}
+                    </MoveSelect>
                     <button
                       type="button"
                       onClick={() => {
@@ -537,8 +637,8 @@ function PhaseWalk({
                     figures={figures}
                     onCaption={onCaption}
                     onRemove={onRemoveShot}
-                    onMove={(_shotId, dir) => commit(moveShotBlock(blocks, block.shotId, dir))}
-                    canMove={(_shotId, dir) => moveShotBlock(blocks, block.shotId, dir) !== blocks}
+                    onMove={(_shotId, dir) => commit(moveBlock(blocks, block.id, dir))}
+                    canMove={(_shotId, dir) => moveBlock(blocks, block.id, dir) !== blocks}
                   />
                 ) : null}
                 {block.kind === "link" ? (
@@ -603,10 +703,7 @@ function PhaseWalk({
               <button
                 type="button"
                 onClick={() =>
-                  commit([
-                    ...blocks,
-                    { id: crypto.randomUUID(), kind: "link", title: "", url: "" },
-                  ])
+                  commit([...blocks, { id: crypto.randomUUID(), kind: "link", title: "", url: "" }])
                 }
                 className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-fg"
               >
@@ -758,6 +855,46 @@ export function ReportWriter() {
             hosts: current.hosts.map((item) =>
               item.id === hostId
                 ? withPhaseSteps(item, phase, next(phaseSteps(item, phase)))
+                : item,
+            ),
+          }
+        : current,
+    );
+  }
+
+  function relocateStep(hostId: string, fromPhase: PhaseKey, stepId: string, toPhase: PhaseKey) {
+    setReport((current) =>
+      current
+        ? {
+            ...current,
+            hosts: current.hosts.map((item) =>
+              item.id === hostId ? moveStepToPhase(item, fromPhase, stepId, toPhase) : item,
+            ),
+          }
+        : current,
+    );
+  }
+
+  function relocateBlock(
+    hostId: string,
+    fromPhase: PhaseKey,
+    stepId: string,
+    blockId: string,
+    to: { phase: PhaseKey; stepId: string },
+  ) {
+    const create = to.stepId.length === 0;
+    const destId = create ? crypto.randomUUID() : to.stepId;
+    setReport((current) =>
+      current
+        ? {
+            ...current,
+            hosts: current.hosts.map((item) =>
+              item.id === hostId
+                ? moveBlockToStep(item, { phase: fromPhase, stepId }, blockId, {
+                    phase: to.phase,
+                    stepId: destId,
+                    create,
+                  })
                 : item,
             ),
           }
@@ -1043,7 +1180,9 @@ export function ReportWriter() {
 
   async function dropHost(id: string) {
     const host = report?.hosts.find((item) => item.id === id);
-    setReport((current) => (current ? { ...current, hosts: withoutHost(current.hosts, id) } : current));
+    setReport((current) =>
+      current ? { ...current, hosts: withoutHost(current.hosts, id) } : current,
+    );
     setConfirmId(null);
     if (!host) return;
     for (const shot of hostShotList(host)) {
@@ -1230,8 +1369,9 @@ export function ReportWriter() {
         <div className="rounded-lg border border-border bg-bg px-3 py-3">
           <p className="font-mono text-xs tracking-wide text-muted">REPORT STYLE</p>
           <p className="mt-1 text-xs text-muted">
-            Kerberos Security on the preview and the exported report. Professional stays formal and is listed first.
-            Each Terminal theme is its own cover personality. The editor stays as it is.
+            Kerberos Security on the preview and the exported report. Professional stays formal and
+            is listed first. Each Terminal theme is its own cover personality. The editor stays as
+            it is.
           </p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <Field label="THEME">
@@ -1283,7 +1423,8 @@ export function ReportWriter() {
                   Clear logo
                 </button>
               </div>
-              {report.logoId && shots.get(report.logoId)?.dataUrl.startsWith("data:image/jpeg;base64,") ? (
+              {report.logoId &&
+              shots.get(report.logoId)?.dataUrl.startsWith("data:image/jpeg;base64,") ? (
                 <img
                   alt="Report logo"
                   src={shots.get(report.logoId)?.dataUrl}
@@ -1483,7 +1624,8 @@ export function ReportWriter() {
                   <div
                     key={host.id}
                     className={
-                      "rounded-lg border bg-bg " + (host.complete ? "border-alive" : "border-border")
+                      "rounded-lg border bg-bg " +
+                      (host.complete ? "border-alive" : "border-border")
                     }
                   >
                     <div className="flex flex-wrap items-center gap-2 px-3 py-2">
@@ -1627,8 +1769,11 @@ export function ReportWriter() {
                         <div className="flex flex-col gap-2">
                           <p className="text-xs text-muted">
                             Add a step for each action, including privilege escalation. Inside a
-                            step, put text, code, and screenshots in the order they should be
-                            read. Add a reference for a public note such as ExploitDB or GTFOBins.
+                            step, put text, code, and screenshots in the order they should be read.
+                            Up and Down reorder a block. Move to… sends that block to another step,
+                            or sends the whole step to Enumeration, Initial Access, or Privilege
+                            Escalation. Add a reference for a public note such as ExploitDB or
+                            GTFOBins.
                           </p>
                           <p className="text-xs text-muted">
                             One frame per flag: the command, id or whoami, the IP, and the flag. Do
@@ -1658,6 +1803,8 @@ export function ReportWriter() {
                         <PhaseWalk
                           label="SERVICE ENUMERATION"
                           hint="Optional summary. The scan you ran and the ports that mattered, or leave this blank and put each command in a step."
+                          phase="enumeration"
+                          menu={phaseMenu(host)}
                           intro={host.enumeration}
                           steps={host.enumerationSteps}
                           capturing={capturing}
@@ -1682,6 +1829,12 @@ export function ReportWriter() {
                               moveStep(steps, stepId, dir),
                             )
                           }
+                          onMoveToPhase={(stepId, toPhase) =>
+                            relocateStep(host.id, "enumeration", stepId, toPhase)
+                          }
+                          onMoveBlockTo={(stepId, blockId, to) =>
+                            relocateBlock(host.id, "enumeration", stepId, blockId, to)
+                          }
                           onRemove={(stepId) => dropStep(host, "enumeration", stepId)}
                           onFile={(stepId, file) =>
                             void addShot(
@@ -1703,6 +1856,8 @@ export function ReportWriter() {
                         <PhaseWalk
                           label="INITIAL ACCESS"
                           hint="Optional summary. What was vulnerable and the user you landed as. Put each command in a step with its screenshot."
+                          phase="foothold"
+                          menu={phaseMenu(host)}
                           intro={host.foothold}
                           steps={host.footholdSteps}
                           capturing={capturing}
@@ -1725,6 +1880,12 @@ export function ReportWriter() {
                           onMove={(stepId, dir) =>
                             editSteps(host.id, "foothold", (steps) => moveStep(steps, stepId, dir))
                           }
+                          onMoveToPhase={(stepId, toPhase) =>
+                            relocateStep(host.id, "foothold", stepId, toPhase)
+                          }
+                          onMoveBlockTo={(stepId, blockId, to) =>
+                            relocateBlock(host.id, "foothold", stepId, blockId, to)
+                          }
                           onRemove={(stepId) => dropStep(host, "foothold", stepId)}
                           onFile={(stepId, file) =>
                             void addShot(
@@ -1742,6 +1903,8 @@ export function ReportWriter() {
                         <PhaseWalk
                           label="PRIVILEGE ESCALATION"
                           hint="Optional summary. Same steps as the phases above, whether or not proof.txt is filled. The check that was alive, the command, and the privileged user."
+                          phase="privesc"
+                          menu={phaseMenu(host)}
                           intro={host.privesc}
                           steps={host.privescSteps}
                           capturing={capturing}
@@ -1763,6 +1926,12 @@ export function ReportWriter() {
                           }
                           onMove={(stepId, dir) =>
                             editSteps(host.id, "privesc", (steps) => moveStep(steps, stepId, dir))
+                          }
+                          onMoveToPhase={(stepId, toPhase) =>
+                            relocateStep(host.id, "privesc", stepId, toPhase)
+                          }
+                          onMoveBlockTo={(stepId, blockId, to) =>
+                            relocateBlock(host.id, "privesc", stepId, blockId, to)
                           }
                           onRemove={(stepId) => dropStep(host, "privesc", stepId)}
                           onFile={(stepId, file) =>
@@ -1863,7 +2032,9 @@ export function ReportWriter() {
                             onCaption={(shotId, caption) => captionShot(host.id, shotId, caption)}
                             onRemove={(shotId) => void removeShot(host.id, shotId)}
                             onMove={(shotId, dir) => moveProof(host.id, shotId, dir)}
-                            canMove={(shotId, dir) => moveShots(host.shots, shotId, dir) !== host.shots}
+                            canMove={(shotId, dir) =>
+                              moveShots(host.shots, shotId, dir) !== host.shots
+                            }
                           />
                           <EvidenceActions
                             capturing={capturing}
