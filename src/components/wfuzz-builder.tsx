@@ -1,5 +1,5 @@
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Copy } from "lucide-react";
+import { CommandBlock } from "@/components/command-block";
 import { ToolRun } from "@/components/hydra-run";
 import { getGlobals, getGlobalsServer, subscribeGlobals } from "@/lib/desk-globals";
 import { WFUZZ_LISTS, wfuzzCanRun, wfuzzPlan, type WfuzzList, type WfuzzMode } from "@/lib/wfuzz-args";
@@ -333,23 +333,11 @@ export function WfuzzBuilder() {
         </Field>
       </div>
       <div className="flex flex-col gap-3 px-4 pb-4">
-        <div>
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="font-mono text-xs tracking-wide text-muted">COMMAND</p>
-            <button
-              type="button"
-              disabled={!shown}
-              onClick={() => void navigator.clipboard.writeText(shown).catch(() => undefined)}
-              className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs text-muted disabled:opacity-40"
-            >
-              <Copy className="size-3.5" aria-hidden="true" />
-              Copy
-            </button>
-          </div>
-          <pre className="max-w-full overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-bg p-3 font-mono text-xs leading-relaxed text-fg">
-            {shown || plan.note || "Type the base URL. The command appears when the wordlist and the filters are safe to run."}
-          </pre>
-        </div>
+        <CommandBlock
+          storageKey={`wfuzz:${mode}`}
+          factory={shown}
+          empty={plan.note || "Type the base URL. The command appears when the wordlist and the filters are safe to run."}
+        />
         <ToolRun
           endpoint="/api/wfuzz"
           tool="wfuzz"

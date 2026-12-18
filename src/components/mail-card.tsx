@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Copy } from "lucide-react";
+import { CommandBlock } from "@/components/command-block";
 import { getGlobals, getGlobalsServer, subscribeGlobals } from "@/lib/desk-globals";
 import { deskFetch } from "@/lib/desk-fetch";
 import { MAIL_COMMANDS, MAIL_PORTS, mailCommand, mailPortAfter, mailWhy, type MailProtocol, type MailTls } from "@/lib/mail-card";
@@ -49,7 +49,6 @@ export function MailCard() {
   const [tlsOn, setTlsOn] = useState(false);
   const [dataMode, setDataMode] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
   const box = useRef<HTMLPreElement>(null);
   const idRef = useRef("");
   const alive = useRef(true);
@@ -169,17 +168,6 @@ export function MailCard() {
     if (alive.current) setBusy(false);
   }
 
-  async function copy() {
-    if (!ready) return;
-    try {
-      await navigator.clipboard.writeText(plan.command);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1200);
-    } catch {
-      setCopied(false);
-    }
-  }
-
   return (
     <article className="min-w-0 overflow-hidden rounded-lg border border-primary bg-surface">
       <div className="border-b border-border px-4 py-3">
@@ -270,14 +258,11 @@ export function MailCard() {
         </div>
       </div>
       <div className="flex flex-col gap-3 border-t border-border px-4 py-4">
-        <div className="flex items-center justify-between gap-2">
-          <p className="font-mono text-xs tracking-wide text-muted">COMMAND</p>
-          <button type="button" onClick={() => void copy()} disabled={!ready} className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs text-muted disabled:opacity-40">
-            <Copy className="size-3.5" aria-hidden="true" />
-            {copied ? "Copied" : "Copy"}
-          </button>
-        </div>
-        <pre className="whitespace-pre-wrap break-all rounded-lg bg-bg p-3 font-mono text-xs leading-relaxed text-fg">{ready ? plan.command : plan.error}</pre>
+        <CommandBlock
+          storageKey={`mail:${protocol}:${tls}`}
+          factory={ready ? plan.command : ""}
+          empty={ready ? "" : plan.error}
+        />
         {ready ? <p className="text-sm text-fg">{mailWhy(protocol, tls)}</p> : null}
       </div>
     </article>

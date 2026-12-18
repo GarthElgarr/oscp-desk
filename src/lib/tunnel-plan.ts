@@ -24,6 +24,7 @@ export type TunnelInput = {
 };
 
 export type Step = {
+  id: string;
   side: "Kali" | "Pivot" | "Proxy";
   title: string;
   why: string;
@@ -186,18 +187,21 @@ function chiselPlan(input: TunnelInput, kali: string, pivot: string, filePort: s
 
   const steps: Step[] = [
     {
+      id: "chisel-listen",
       side: "Kali",
       title: "On Kali, start the listener and leave that window open",
       why: `Open a terminal on Kali and leave it in the foreground. chisel server binds port ${listen.value} on Kali. That is the port the pivot will dial, not a port on the pivot. --reverse is required. Without it the server refuses the R: lines, so the client connects and then nothing is forwarded. You should see the process waiting, not exiting. If the port is already taken, it dies immediately and the later client gets connection refused. Do not close this window when you move to the pivot. Closing it removes the tunnel.`,
       cmd: `chisel server -p ${listen.value} --reverse`,
     },
     {
+      id: "chisel-serve",
       side: "Kali",
       title: "On Kali, check the binary, then serve it",
       why: `Open a second terminal on Kali, in the directory that contains the release file named ${binary}. file is the check before anyone downloads it. ELF 64-bit means a Linux pivot. PE32+ executable (console) x86-64 means 64-bit Windows. HTML, ASCII text, or a file of a few hundred bytes is the GitHub page saved under the tool's name. Download the release asset again. python3 -m http.server then listens on port ${filePort} on Kali, and a log line later is the proof the pivot connected. Serve only this directory. The source tree is not a working client.`,
       cmd: `file ${binary}\npython3 -m http.server ${filePort}`,
     },
     {
+      id: "chisel-reach",
       side: "Pivot",
       title: "On the pivot, prove it can reach that Kali address",
       why: "Run this in the shell you already have on the pivot. The URL is your VPN address and the file-server port from the previous step. -m 3 gives up after three seconds, so a missing route cannot sit there. Success is quiet, because the body is discarded. Timeout or 'couldn't connect' means the pivot has no route to that Kali IP, and the upload will fail the same way. Stop. A tiny successful download can still be the HTML page, so the file check on Kali still matters.",
@@ -207,6 +211,7 @@ function chiselPlan(input: TunnelInput, kali: string, pivot: string, filePort: s
 
   if (loopback) {
     steps.push({
+      id: "chisel-loop-check",
       side: "Pivot",
       title: "On the pivot, confirm the service is on its own 127.0.0.1",
       why: "Still on the pivot. Read the address in this output, not only the port. 127.0.0.1 means the service accepts connections from this host and nowhere else, which is why nmap across the VPN never saw it. 0.0.0.0 or [::] means every interface, so Kali should already have seen it and this mode is the wrong one. Copy the port from this line into the forward. Guessing 80 or 3306 forwards a closed port, and the tunnel then looks broken when the service was simply on a different number.",
@@ -216,6 +221,7 @@ function chiselPlan(input: TunnelInput, kali: string, pivot: string, filePort: s
 
   steps.push(
     {
+      id: `chisel-client-${input.chiselMode}`,
       side: "Pivot",
       title: socks ? "On the pivot, ask Kali for a SOCKS proxy" : loopback ? "On the pivot, forward its own 127.0.0.1" : "On the pivot, forward one port it can see",
       why: socks
@@ -226,6 +232,7 @@ function chiselPlan(input: TunnelInput, kali: string, pivot: string, filePort: s
       cmd: `${fetchCmd}\n${client}`,
     },
     {
+      id: `chisel-use-${input.chiselMode}`,
       side: "Kali",
       title: socks ? "On Kali, use proxychains, and do not trust a SYN scan" : "On Kali, use the port that appeared on Kali",
       why: socks
@@ -296,42 +303,49 @@ function ligoloPlan(input: TunnelInput, kali: string, pivot: string, filePort: s
 
   const steps: Step[] = [
     {
+      id: "ligolo-tun",
       side: "Kali",
       title: "On Kali, create the tun device once per boot",
       why: "Run both lines on Kali, before the proxy, in a normal shell. The first creates a tun interface named ligolo and gives it to your user, so the proxy does not need to stay root. The second turns that interface on. If the add says file exists, an earlier attempt already created it. Leave it. Do not add a second interface, and do not delete it because a scan failed. ip link should then show ligolo, state UP. The interface alone does not route anything. That happens after start.",
       cmd: "sudo ip tuntap add user $USER mode tun ligolo\nsudo ip link set ligolo up",
     },
     {
+      id: "ligolo-proxy",
       side: "Kali",
       title: "On Kali, start the proxy before the agent",
       why: `Run this on Kali and leave the window in the foreground. It listens on port ${proxy.value} on every interface, which is the port the agent on the pivot will dial. -selfcert writes a certificate for this run so you do not have to bring one. The agent will pass -ignore-cert to accept it. You should see the proxy waiting for a session. If the port is in use, it exits at once and the agent later gets connection refused. session and start are typed in this same window, later. They are not shell commands. Starting the agent before this window is up produces connection refused, which is the order, not a bad binary.`,
       cmd: `./proxy -selfcert -laddr 0.0.0.0:${proxy.value}`,
     },
     {
+      id: "ligolo-serve",
       side: "Kali",
       title: "On Kali, check the agent, then serve it",
       why: `Open another terminal on Kali, in the directory that contains the release file named ${binary}. file must say ELF for a Linux pivot or PE32+ for 64-bit Windows, and the size must match the release you downloaded. A few hundred bytes, or HTML, is the GitHub page. python3 -m http.server then listens on port ${filePort} on Kali. That port is only the download. It is not the proxy port, and the agent does not speak HTTP to it after the file is saved. A log line is the proof the pivot reached it.`,
       cmd: `file ${binary}\npython3 -m http.server ${filePort}`,
     },
     {
+      id: "ligolo-reach",
       side: "Pivot",
       title: "On the pivot, prove it can reach that Kali address",
       why: "Run this in the shell you already have on the pivot. The URL is your VPN address and the file-server port, not the proxy port. -m 3 gives up after three seconds. Success is quiet. Timeout or 'couldn't connect' means the agent will hang too, so do not upload it yet. A host that cannot see Kali cannot run this agent. That host has to connect to the pivot instead, which is the callback step at the end.",
       cmd: probe,
     },
     {
+      id: "ligolo-agent",
       side: "Pivot",
       title: "On the pivot, run the agent and leave it there",
       why: `The first line saves the agent onto the pivot. The second line connects it to ${kali} port ${proxy.value}, which is the proxy you started on Kali, and -ignore-cert accepts the certificate from -selfcert. Leave this process in the foreground. It is only a session. It does not add a route, and it does not open the subnet or the victim's 127.0.0.1. Those are the next steps, back on Kali. When it works, the proxy window prints that an agent joined. Connection refused means the proxy is not running. A hang means the reachability check failed and this hop cannot see Kali.`,
       cmd: fetchCmd,
     },
     {
+      id: "ligolo-session",
       side: "Proxy",
       title: "In the proxy window on Kali, select the session, then start",
       why: "Go back to the proxy window on Kali. Do not type these in the pivot shell, and do not open a new terminal. session lists the agents and selects one. start is what attaches that session to the ligolo interface and starts carrying packets. You should see it bind the tunnel to the interface. If it says the interface is already in use, a tunnel is already on it from this session or an old one. A route you add before start points at an interface with no packets, which looks exactly like a dead subnet. Add the route only after this line succeeds.",
       cmd: "session\nstart",
     },
     {
+      id: "ligolo-route",
       side: "Kali",
       title: "On Kali, route the subnet only after start",
       why: `In a normal Kali shell, after start. ip route add sends ${subnet} into the ligolo interface. That range is the one you saw on the pivot with ip a or ipconfig, not your tun0 range and not 127.0.0.0/8. After the route, nmap and nxc run as ordinary commands on Kali. You do not put proxychains in front of them, and Ligolo does not read proxychains4.conf. A timeout here means the route was added before start, the subnet is wrong, or the agent window died. Delete the route when you are finished with the subnet. Leave the tun device in place.`,
@@ -341,6 +355,7 @@ function ligoloPlan(input: TunnelInput, kali: string, pivot: string, filePort: s
 
   if (input.loopback) {
     steps.push({
+      id: "ligolo-loop",
       side: "Kali",
       title: "On Kali, reach the victim's 127.0.0.1 as 240.0.0.1",
       why: `Also on Kali, after start, in the same kind of shell as the subnet route. Ligolo reserves 240.0.0.1 to mean the agent's own 127.0.0.1. Your tools use 240.0.0.1 and port ${loopPort}. They must not use 127.0.0.1, because 127.0.0.1 on Kali is Kali. Do not route 127.0.0.0/8 into the tun device. That black-holes Kali's own loopback, including the proxy and your shells. Port ${loopPort} is the port ss or netstat showed bound to 127.0.0.1 on the victim. nmap -sT is enough for one port. curl -sI is only useful when that port is HTTP.`,
@@ -350,6 +365,7 @@ function ligoloPlan(input: TunnelInput, kali: string, pivot: string, filePort: s
 
   if (input.callback) {
     steps.push({
+      id: "ligolo-callback",
       side: "Proxy",
       title: "In the proxy window, open a callback port on the pivot",
       why: `Type this in the proxy window on Kali, after start. The route lets you reach the far subnet. It does not let those hosts reach your VPN address, so a payload aimed at Kali will time out. listener_add opens port ${callback.value} on the pivot, on every interface, and forwards it to 127.0.0.1 port ${penelope.value} on Kali, where Penelope is already listening. The payload's LHOST is ${pivot}, the pivot, and LPORT is ${callback.value}. It is not ${kali} and it is not 127.0.0.1. listener_list should show the listener. If the pivot already serves something on ${callback.value}, the add fails or steals a real service. Pick another port on both sides.`,

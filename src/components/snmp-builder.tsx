@@ -1,5 +1,5 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
-import { Copy } from "lucide-react";
+import { CommandBlock } from "@/components/command-block";
 import { JobList } from "@/components/job-list";
 import { getGlobals, getGlobalsServer, subscribeGlobals } from "@/lib/desk-globals";
 import { launchJob } from "@/lib/live-jobs";
@@ -109,7 +109,6 @@ export function SnmpBuilder() {
   const [community, setCommunity] = useState("public");
   const [oid, setOid] = useState("");
   const [communities, setCommunities] = useState(QUICK_COMMUNITIES.join("\n"));
-  const [copied, setCopied] = useState("");
   const [view, setView] = useState<SnmpView | null>(null);
   const host = snmpTarget(target);
   const communityOk = snmpCommunity(community);
@@ -126,16 +125,6 @@ export function SnmpBuilder() {
     .map((line) => line.trim())
     .filter(Boolean);
   const one = host && listed.length ? onesixtyPlan(host, listed.length ? listed : [...QUICK_COMMUNITIES]) : null;
-
-  async function copy(id: string, text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(id);
-      window.setTimeout(() => setCopied(""), 1200);
-    } catch {
-      setCopied("");
-    }
-  }
 
   async function runWalk(plan: { command: string; args: string[] }, ver: "1" | "2c", modeCommunity: string, modeOid: string) {
     if (!host) return;
@@ -195,19 +184,12 @@ export function SnmpBuilder() {
         </label>
       </div>
       <div className="flex flex-col gap-3 px-4 pb-4">
-        <div>
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="font-mono text-xs tracking-wide text-muted">COMMAND</p>
-            <button type="button" onClick={() => void copy("walk", walk?.command ?? "")} disabled={!walk} className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs text-muted disabled:opacity-40">
-              <Copy className="size-3.5" aria-hidden="true" />
-              {copied === "walk" ? "Copied" : "Copy walk"}
-            </button>
-          </div>
-          <pre className="max-w-full overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-bg p-3 font-mono text-xs leading-relaxed text-fg">
-            {walk?.command || "Type the target. The walk command appears here."}
-            {one ? `\n${one.command}` : ""}
-          </pre>
-        </div>
+        <CommandBlock
+          storageKey={`snmp:${version}`}
+          factory={walk ? [walk.command, one?.command].filter(Boolean).join("\n") : ""}
+          empty={one && !walk ? `Type the target. The walk command appears here.\n${one.command}` : "Type the target. The walk command appears here."}
+          copyLabel="Copy walk"
+        />
         <p className="text-sm text-fg">
           Quick onesixtyone tries public, private, manager, and community. Quick walk uses public and version 2c. Quick SSID walk asks the IEEE wireless tree. Cisco SSID asks a controller. Read it is the parser: system, interfaces, listeners, software, and any SSID, instead of the raw dump.
         </p>
