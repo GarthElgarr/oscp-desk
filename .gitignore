@@ -13,5 +13,6 @@ scans/*
 !scans/README.txt
 data/exam-ledger.json
 data/file-host-config.json
+data/pivot-arch.json
 .DS_Store
 __pycache__/

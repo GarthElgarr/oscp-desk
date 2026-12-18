@@ -1,4 +1,4 @@
-/** Files the desk keeps in the uploads folder. They are not committed. */
+/** Files the desk keeps in the uploads folder. They are not committed. Pivot asset patterns here are the amd64 default. The uploads panel selects another published architecture without renaming the file. */
 export const STANDARD_UPLOADS = [
   {
     name: "linpeas.sh",

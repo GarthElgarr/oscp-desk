@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import type { PivotArchConfig } from "./pivot-arch.ts";
 import type { UploadFile } from "./uploads.server";
 
 export type UploadsListing = {
@@ -10,27 +11,48 @@ export type UploadsListing = {
   hostOk: boolean;
   hostError: string;
   hostPort: number;
+  pivotArch: PivotArchConfig;
 };
 
-export const listUploadFiles = createServerFn({ method: "GET" }).handler(async (): Promise<UploadsListing> => {
-  const { listHostedFiles } = await import("./uploads.server");
-  const { fileHostStatus } = await import("./file-host.server");
-  const { ensureStandardUploads } = await import("./peas.server");
-  const peas = await ensureStandardUploads(false);
-  const listing = await listHostedFiles();
-  const host = await fileHostStatus();
-  const failed = peas.lines.filter((line) => !/: (already|saved )/.test(line));
-  const saved = peas.lines.filter((line) => /: saved /.test(line));
-  const note = failed.length ? failed.join(" ") : saved.length ? saved.join(" ") : "";
-  return { ...listing, note, hostOk: host.ok, hostError: host.error, hostPort: host.port };
-});
+export const listUploadFiles = createServerFn({ method: "GET" }).handler(
+  async (): Promise<UploadsListing> => {
+    const { listHostedFiles } = await import("./uploads.server");
+    const { fileHostStatus } = await import("./file-host.server");
+    const { ensureStandardUploads } = await import("./peas.server");
+    const peas = await ensureStandardUploads(false);
+    const listing = await listHostedFiles();
+    const host = await fileHostStatus();
+    const { readPivotArch } = await import("./pivot-arch.server.ts");
+    const failed = peas.lines.filter((line) => !/: (already|saved )/.test(line));
+    const saved = peas.lines.filter((line) => /: saved /.test(line));
+    const note = failed.length ? failed.join(" ") : saved.length ? saved.join(" ") : "";
+    return {
+      ...listing,
+      note,
+      hostOk: host.ok,
+      hostError: host.error,
+      hostPort: host.port,
+      pivotArch: await readPivotArch(),
+    };
+  },
+);
 
-export const updateStandardPeas = createServerFn({ method: "POST" }).handler(async (): Promise<UploadsListing> => {
-  const { listHostedFiles } = await import("./uploads.server");
-  const { fileHostStatus } = await import("./file-host.server");
-  const { ensureStandardUploads } = await import("./peas.server");
-  const peas = await ensureStandardUploads(true);
-  const listing = await listHostedFiles();
-  const host = await fileHostStatus();
-  return { ...listing, note: peas.lines.join(" "), hostOk: host.ok, hostError: host.error, hostPort: host.port };
-});
+export const updateStandardPeas = createServerFn({ method: "POST" }).handler(
+  async (): Promise<UploadsListing> => {
+    const { listHostedFiles } = await import("./uploads.server");
+    const { fileHostStatus } = await import("./file-host.server");
+    const { ensureStandardUploads } = await import("./peas.server");
+    const peas = await ensureStandardUploads(true);
+    const listing = await listHostedFiles();
+    const host = await fileHostStatus();
+    const { readPivotArch } = await import("./pivot-arch.server.ts");
+    return {
+      ...listing,
+      note: peas.lines.join(" "),
+      hostOk: host.ok,
+      hostError: host.error,
+      hostPort: host.port,
+      pivotArch: await readPivotArch(),
+    };
+  },
+);
