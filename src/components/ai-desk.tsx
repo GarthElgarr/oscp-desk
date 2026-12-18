@@ -10,8 +10,22 @@ import { CoverImage } from "@/components/cover-image";
 import { AiStack } from "@/components/ai-stack";
 import { AiRecon } from "@/components/ai-recon";
 import { AiAgents } from "@/components/ai-agents";
+import { CardEditForm, EditCardButton, EditedPill } from "@/components/card-edit-controls";
+import { useCardEditor } from "@/components/use-card-editor";
 import { previewPathPrefix } from "@/lib/preview-path-prefix";
 import { getExam, getExamServer, subscribeExam } from "@/lib/exam-lock";
+import {
+  cardKey,
+  cardSearchText,
+  getCardEdits,
+  getCardEditsServer,
+  mergeCard,
+  resetCard,
+  saveCard,
+  subscribeCardEdits,
+  techniqueFields,
+  type CardOverride,
+} from "@/lib/card-edits";
 
 const STORE = "kerberos-ai-done-v1";
 const UNSURE_STORE = "kerberos-ai-unsure-v1";
@@ -44,6 +58,7 @@ export function AiDesk() {
   const [openCard, setOpenCard] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const exam = useSyncExternalStore(subscribeExam, getExam, getExamServer);
+  const edits = useSyncExternalStore(subscribeCardEdits, getCardEdits, getCardEditsServer);
 
   useEffect(() => {
     const previous = document.title;
@@ -76,10 +91,11 @@ export function AiDesk() {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length) return [];
     return AI_TECHNIQUES.filter((item) => {
-      const blob = `${item.section} ${item.title} ${item.look} ${item.cmd}`.toLowerCase();
+      const view = mergeCard(techniqueFields(item, AI_WHY[item.id] ?? ""), edits[cardKey("ai", item.id)]);
+      const blob = cardSearchText(item.section, view).toLowerCase();
       return words.every((word) => blob.includes(word));
     }).slice(0, 12);
-  }, [query]);
+  }, [query, edits]);
 
   const visible = AI_TECHNIQUES.filter((item) => {
     if (section !== "All" && item.section !== section) return false;
@@ -181,12 +197,15 @@ export function AiDesk() {
                 {searchOpen && query.trim() ? (
                   <div className="absolute left-0 right-0 top-full z-30 mt-1 max-h-80 overflow-y-auto rounded-lg border border-border bg-surface shadow-lg">
                     {hits.length === 0 ? <p className="px-3 py-3 text-sm text-muted">Nothing with those words.</p> : null}
-                    {hits.map((item) => (
+                    {hits.map((item) => {
+                      const view = mergeCard(techniqueFields(item, AI_WHY[item.id] ?? ""), edits[cardKey("ai", item.id)]);
+                      return (
                       <button key={item.id} type="button" onClick={() => openHit(item)} className="block w-full px-3 py-2 text-left hover:bg-raised">
                         <span className="font-mono text-xs text-primary">{item.section}</span>
-                        <span className="block text-sm text-fg">{item.title}</span>
+                        <span className="block text-sm text-fg">{view.title}</span>
                       </button>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : null}
               </div>
@@ -217,6 +236,7 @@ export function AiDesk() {
                 key={item.id}
                 item={item}
                 why={AI_WHY[item.id] ?? ""}
+                override={edits[cardKey("ai", item.id)]}
                 open={openCard === item.id}
                 checked={done.has(item.id)}
                 unsure={unsure.has(item.id)}
@@ -239,7 +259,8 @@ export function AiDesk() {
                   })
                 }
                 onCopy={() => {
-                  void navigator.clipboard.writeText(item.cmd).then(() => {
+                  const view = mergeCard(techniqueFields(item, AI_WHY[item.id] ?? ""), edits[cardKey("ai", item.id)]);
+                  void navigator.clipboard.writeText(view.cmd).then(() => {
                     setCopied(item.id);
                     window.setTimeout(() => setCopied(null), 1200);
                   });
@@ -269,6 +290,7 @@ function SectionButton({ label, count, active, onClick }: { label: string; count
 function AiCard({
   item,
   why,
+  override,
   open,
   checked,
   unsure,
@@ -280,6 +302,7 @@ function AiCard({
 }: {
   item: Technique;
   why: string;
+  override: CardOverride | undefined;
   open: boolean;
   checked: boolean;
   unsure: boolean;
@@ -289,6 +312,13 @@ function AiCard({
   onUnsure: () => void;
   onCopy: () => void;
 }) {
+  const factory = useMemo(() => techniqueFields(item, why), [item, why]);
+  const editor = useCardEditor(
+    factory,
+    override,
+    (draft) => saveCard(cardKey("ai", item.id), factory, draft),
+    () => resetCard(cardKey("ai", item.id)),
+  );
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
     if (open) ref.current?.scrollIntoView({ block: "nearest" });
@@ -296,15 +326,34 @@ function AiCard({
   return (
     <article id={`card-${item.id}`} ref={ref} className={"min-w-0 scroll-mt-4 overflow-hidden rounded-lg border bg-surface " + (unsure ? "border-[#8a5a20]" : "border-border")}>
       <div className="flex items-stretch">
-        <button type="button" onClick={onOpen} aria-expanded={open} className="flex min-h-14 min-w-0 flex-1 items-start gap-3 px-4 py-3 text-left">
+        <button
+          type="button"
+          onClick={() => {
+            if (open) editor.setEditing(false);
+            onOpen();
+          }}
+          aria-expanded={open}
+          className="flex min-h-14 min-w-0 flex-1 items-start gap-3 px-4 py-3 text-left"
+        >
           <ChevronDown className={"mt-1 size-4 shrink-0 text-muted " + (open ? "rotate-180" : "")} aria-hidden="true" />
           <span className="min-w-0">
             <span className="block font-mono text-xs text-primary">{item.section}</span>
-            <span className="block text-lg font-semibold text-fg">{item.title}</span>
-            {open ? null : <span className="mt-1 line-clamp-2 block text-sm text-muted">{item.look}</span>}
+            <span className="flex flex-wrap items-center gap-2 text-lg font-semibold text-fg">
+              <span>{editor.view.title}</span>
+              {editor.edited ? <EditedPill /> : null}
+            </span>
+            {open ? null : <span className="mt-1 line-clamp-2 block text-sm text-muted">{editor.view.look}</span>}
           </span>
         </button>
         <div className="flex shrink-0 flex-col items-end justify-center gap-2 py-2 pr-3">
+          {editor.editing ? null : (
+            <EditCardButton
+              onClick={() => {
+                editor.begin();
+                if (!open) onOpen();
+              }}
+            />
+          )}
           <button type="button" onClick={onToggle} className={"inline-flex min-h-11 items-center gap-2 rounded-lg border px-3 text-sm " + (checked ? "border-alive bg-alive-bg text-alive" : "border-border bg-bg text-muted")}>
             <Check className="size-4" aria-hidden="true" />
             {checked ? "Done" : "Mark"}
@@ -317,9 +366,19 @@ function AiCard({
       </div>
       {open ? (
         <div className="flex flex-col gap-4 border-t border-border px-4 py-4">
+          {editor.editing ? (
+            <CardEditForm
+              draft={editor.draft}
+              onChange={editor.setField}
+              onSave={editor.save}
+              onCancel={editor.cancel}
+              onReset={editor.reset}
+            />
+          ) : (
+            <>
           <div>
             <p className="font-mono text-xs tracking-wide text-muted">WHAT THIS CHECK IS</p>
-            <p className="mt-1 text-sm text-fg">{item.look}</p>
+            <p className="mt-1 text-sm text-fg">{editor.view.look}</p>
           </div>
           <div>
             <div className="mb-2 flex items-center justify-between">
@@ -329,11 +388,11 @@ function AiCard({
                 {copied ? "Copied" : "Copy"}
               </button>
             </div>
-            <pre className="max-w-full overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-bg p-3 font-mono text-xs leading-relaxed text-fg">{item.cmd}</pre>
-            {why ? (
+            <pre className="max-w-full overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-bg p-3 font-mono text-xs leading-relaxed text-fg">{editor.view.cmd}</pre>
+            {editor.view.why ? (
               <div className="mt-3 rounded-lg bg-raised px-3 py-3">
                 <p className="font-mono text-xs tracking-wide text-primary">WHAT IT DOES</p>
-                <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-fg">{why}</p>
+                <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-fg">{editor.view.why}</p>
               </div>
             ) : null}
           </div>
@@ -341,18 +400,20 @@ function AiCard({
             <div className="min-w-0 rounded-lg bg-alive-bg p-3">
               <p className="font-mono text-xs text-alive">PURSUE</p>
               <p className="mt-1 text-sm text-muted">You saw something like this. Stay on it.</p>
-              <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-fg">{item.alive}</pre>
+              <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-fg">{editor.view.alive}</pre>
             </div>
             <div className="min-w-0 rounded-lg bg-dead-bg p-3">
               <p className="font-mono text-xs text-dead">STOP</p>
               <p className="mt-1 text-sm text-muted">You saw something like this. Tick it and move on.</p>
-              <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-fg">{item.dead}</pre>
+              <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-fg">{editor.view.dead}</pre>
             </div>
           </div>
           <div>
             <p className="font-mono text-xs tracking-wide text-muted">NEXT</p>
-            <p className="mt-1 text-sm text-fg">{item.next}</p>
+            <p className="mt-1 text-sm text-fg">{editor.view.next}</p>
           </div>
+            </>
+          )}
         </div>
       ) : null}
     </article>

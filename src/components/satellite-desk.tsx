@@ -14,8 +14,22 @@ import { SatIocs } from "@/components/sat-iocs";
 import { SatIntercept } from "@/components/sat-intercept";
 import { SatCloak } from "@/components/sat-cloak";
 import { SatBackdoor } from "@/components/sat-backdoor";
+import { CardEditForm, EditCardButton, EditedPill } from "@/components/card-edit-controls";
+import { useCardEditor } from "@/components/use-card-editor";
 import { previewPathPrefix } from "@/lib/preview-path-prefix";
 import { getExam, getExamServer, subscribeExam } from "@/lib/exam-lock";
+import {
+  cardKey,
+  cardSearchText,
+  getCardEdits,
+  getCardEditsServer,
+  mergeCard,
+  resetCard,
+  saveCard,
+  subscribeCardEdits,
+  techniqueFields,
+  type CardOverride,
+} from "@/lib/card-edits";
 
 const STORE = "kerberos-sat-done-v1";
 const UNSURE_STORE = "kerberos-sat-unsure-v1";
@@ -48,6 +62,7 @@ export function SatelliteDesk() {
   const [openCard, setOpenCard] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const exam = useSyncExternalStore(subscribeExam, getExam, getExamServer);
+  const edits = useSyncExternalStore(subscribeCardEdits, getCardEdits, getCardEditsServer);
 
   useEffect(() => {
     const previous = document.title;
@@ -80,10 +95,11 @@ export function SatelliteDesk() {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length) return [];
     return SAT_TECHNIQUES.filter((item) => {
-      const blob = `${item.section} ${item.title} ${item.look} ${item.cmd}`.toLowerCase();
+      const view = mergeCard(techniqueFields(item, SAT_WHY[item.id] ?? ""), edits[cardKey("sat", item.id)]);
+      const blob = cardSearchText(item.section, view).toLowerCase();
       return words.every((word) => blob.includes(word));
     }).slice(0, 12);
-  }, [query]);
+  }, [query, edits]);
 
   const visible = SAT_TECHNIQUES.filter((item) => {
     if (section !== "All" && item.section !== section) return false;
@@ -206,7 +222,12 @@ export function SatelliteDesk() {
                     {hits.length === 0 ? (
                       <p className="px-3 py-3 text-sm text-muted">Nothing with those words.</p>
                     ) : null}
-                    {hits.map((item) => (
+                    {hits.map((item) => {
+                      const view = mergeCard(
+                        techniqueFields(item, SAT_WHY[item.id] ?? ""),
+                        edits[cardKey("sat", item.id)],
+                      );
+                      return (
                       <button
                         key={item.id}
                         type="button"
@@ -214,9 +235,10 @@ export function SatelliteDesk() {
                         className="block w-full px-3 py-2 text-left hover:bg-raised"
                       >
                         <span className="font-mono text-xs text-primary">{item.section}</span>
-                        <span className="block text-sm text-fg">{item.title}</span>
+                        <span className="block text-sm text-fg">{view.title}</span>
                       </button>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : null}
               </div>
@@ -264,6 +286,7 @@ export function SatelliteDesk() {
                 key={item.id}
                 item={item}
                 why={SAT_WHY[item.id] ?? ""}
+                override={edits[cardKey("sat", item.id)]}
                 open={openCard === item.id}
                 checked={done.has(item.id)}
                 unsure={unsure.has(item.id)}
@@ -286,7 +309,11 @@ export function SatelliteDesk() {
                   })
                 }
                 onCopy={() => {
-                  void navigator.clipboard.writeText(item.cmd).then(() => {
+                  const view = mergeCard(
+                    techniqueFields(item, SAT_WHY[item.id] ?? ""),
+                    edits[cardKey("sat", item.id)],
+                  );
+                  void navigator.clipboard.writeText(view.cmd).then(() => {
                     setCopied(item.id);
                     window.setTimeout(() => setCopied(null), 1200);
                   });
@@ -331,6 +358,7 @@ function SectionButton({
 function SatCard({
   item,
   why,
+  override,
   open,
   checked,
   unsure,
@@ -342,6 +370,7 @@ function SatCard({
 }: {
   item: Technique;
   why: string;
+  override: CardOverride | undefined;
   open: boolean;
   checked: boolean;
   unsure: boolean;
@@ -351,6 +380,13 @@ function SatCard({
   onUnsure: () => void;
   onCopy: () => void;
 }) {
+  const factory = useMemo(() => techniqueFields(item, why), [item, why]);
+  const editor = useCardEditor(
+    factory,
+    override,
+    (draft) => saveCard(cardKey("sat", item.id), factory, draft),
+    () => resetCard(cardKey("sat", item.id)),
+  );
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
     if (open) ref.current?.scrollIntoView({ block: "nearest" });
@@ -367,7 +403,10 @@ function SatCard({
       <div className="flex items-stretch">
         <button
           type="button"
-          onClick={onOpen}
+          onClick={() => {
+            if (open) editor.setEditing(false);
+            onOpen();
+          }}
           aria-expanded={open}
           className="flex min-h-14 min-w-0 flex-1 items-start gap-3 px-4 py-3 text-left"
         >
@@ -377,13 +416,24 @@ function SatCard({
           />
           <span className="min-w-0">
             <span className="block font-mono text-xs text-primary">{item.section}</span>
-            <span className="block text-lg font-semibold text-fg">{item.title}</span>
+            <span className="flex flex-wrap items-center gap-2 text-lg font-semibold text-fg">
+              <span>{editor.view.title}</span>
+              {editor.edited ? <EditedPill /> : null}
+            </span>
             {open ? null : (
-              <span className="mt-1 line-clamp-2 block text-sm text-muted">{item.look}</span>
+              <span className="mt-1 line-clamp-2 block text-sm text-muted">{editor.view.look}</span>
             )}
           </span>
         </button>
         <div className="flex shrink-0 flex-col items-end justify-center gap-2 py-2 pr-3">
+          {editor.editing ? null : (
+            <EditCardButton
+              onClick={() => {
+                editor.begin();
+                if (!open) onOpen();
+              }}
+            />
+          )}
           <button
             type="button"
             onClick={onToggle}
@@ -412,9 +462,19 @@ function SatCard({
       </div>
       {open ? (
         <div className="flex flex-col gap-4 border-t border-border px-4 py-4">
+          {editor.editing ? (
+            <CardEditForm
+              draft={editor.draft}
+              onChange={editor.setField}
+              onSave={editor.save}
+              onCancel={editor.cancel}
+              onReset={editor.reset}
+            />
+          ) : (
+            <>
           <div>
             <p className="font-mono text-xs tracking-wide text-muted">WHAT THIS CHECK IS</p>
-            <p className="mt-1 text-sm text-fg">{item.look}</p>
+            <p className="mt-1 text-sm text-fg">{editor.view.look}</p>
           </div>
           <div>
             <div className="mb-2 flex items-center justify-between">
@@ -429,12 +489,12 @@ function SatCard({
               </button>
             </div>
             <pre className="max-w-full overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-bg p-3 font-mono text-xs leading-relaxed text-fg">
-              {item.cmd}
+              {editor.view.cmd}
             </pre>
-            {why ? (
+            {editor.view.why ? (
               <div className="mt-3 rounded-lg bg-raised px-3 py-3">
                 <p className="font-mono text-xs tracking-wide text-primary">WHAT IT DOES</p>
-                <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-fg">{why}</p>
+                <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed text-fg">{editor.view.why}</p>
               </div>
             ) : null}
           </div>
@@ -443,7 +503,7 @@ function SatCard({
               <p className="font-mono text-xs text-alive">PURSUE</p>
               <p className="mt-1 text-sm text-muted">You saw something like this. Stay on it.</p>
               <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-fg">
-                {item.alive}
+                {editor.view.alive}
               </pre>
             </div>
             <div className="min-w-0 rounded-lg bg-dead-bg p-3">
@@ -452,14 +512,16 @@ function SatCard({
                 You saw something like this. Tick it and move on.
               </p>
               <pre className="mt-2 whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-fg">
-                {item.dead}
+                {editor.view.dead}
               </pre>
             </div>
           </div>
           <div>
             <p className="font-mono text-xs tracking-wide text-muted">NEXT</p>
-            <p className="mt-1 text-sm text-fg">{item.next}</p>
+            <p className="mt-1 text-sm text-fg">{editor.view.next}</p>
           </div>
+            </>
+          )}
         </div>
       ) : null}
     </article>
