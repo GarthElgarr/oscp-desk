@@ -1,11 +1,139 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Copy } from "lucide-react";
 import { JobList } from "@/components/job-list";
-import { addLoot, clearLoot, getLoot, getLootServer, HASH_KINDS, isHashKind, lootHashLines, lootLabel, lootLines, lootOptionText, LOOT_KINDS, removeLoot, setLootLocked, setLootPass, sshCrackSteps, sshKeyScript, subscribeLoot, unlinkLoot, type LootItem, type LootKind } from "@/lib/loot";
+import { addLoot, BULK_LOOT_MAX_CHARS, clearLoot, getLoot, getLootServer, HASH_KINDS, importBulkLoot, isHashKind, lootHashLines, lootLabel, lootLines, lootOptionText, LOOT_KINDS, removeLoot, setLootLocked, setLootPass, sshCrackSteps, sshKeyScript, subscribeLoot, unlinkLoot, type BulkLootMode, type LootItem, type LootKind } from "@/lib/loot";
 import { launchJob } from "@/lib/live-jobs";
 import { getNotes, getNotesServer, subscribeNotes } from "@/lib/notes";
 
 const control = "min-h-11 w-full rounded-lg border border-border bg-bg px-3 text-sm text-fg outline-none";
+const area = "min-h-28 w-full rounded-lg border border-border bg-bg px-3 py-2 font-mono text-xs text-fg outline-none";
+
+function choiceClass(active: boolean): string {
+  return "inline-flex min-h-11 items-center rounded-lg border px-3 text-sm " + (active ? "border-primary bg-raised text-fg" : "border-border bg-bg text-muted");
+}
+
+const BULK_MODES: { id: BulkLootMode; label: string }[] = [
+  { id: "user", label: "Users" },
+  { id: "pass", label: "Passwords" },
+  { id: "pair", label: "User:Password" },
+];
+
+function bulkHint(mode: BulkLootMode): string {
+  if (mode === "user") return "One username per line. Blank lines are dropped. A line that starts with # is a comment. A name already in the Users list is skipped.";
+  if (mode === "pass") return "One password per line. Blank lines are dropped. The line is stored as written, including one that starts with #. A password already saved is skipped.";
+  return "One user:password per line. The split is the first colon, so a colon in the password stays. Blank lines and lines that start with # are dropped. A pair already saved is skipped.";
+}
+
+function bulkPlaceholder(mode: BulkLootMode): string {
+  if (mode === "user") return "alice\nbob";
+  if (mode === "pass") return "ExamplePass123!\nExamplePass456!";
+  return "alice:ExamplePass123!\nbob:pass:with:colon";
+}
+
+function BulkLootImport() {
+  const [mode, setMode] = useState<BulkLootMode>("user");
+  const [text, setText] = useState("");
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState("");
+
+  function readFile(file: File | undefined) {
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith(".txt")) {
+      setError("Load a .txt file.");
+      setStatus("");
+      setLoaded("");
+      return;
+    }
+    if (file.size > BULK_LOOT_MAX_CHARS) {
+      setError("That file is too big. Use a short .txt list. Rockyou belongs in Hydra.");
+      setStatus("");
+      setLoaded("");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const value = typeof reader.result === "string" ? reader.result : "";
+      if (value.length > BULK_LOOT_MAX_CHARS) {
+        setError("That file is too big. Use a short .txt list. Rockyou belongs in Hydra.");
+        setStatus("");
+        setLoaded("");
+        return;
+      }
+      setText(value);
+      setError("");
+      setStatus("");
+      setLoaded(file.name ? `Loaded ${file.name}` : "Loaded.");
+    };
+    reader.onerror = () => {
+      setError("That file could not be read.");
+      setStatus("");
+      setLoaded("");
+    };
+    reader.readAsText(file);
+  }
+
+  function add() {
+    const result = importBulkLoot(text, mode);
+    if ("error" in result) {
+      setError(result.error);
+      setStatus("");
+      return;
+    }
+    setError("");
+    setLoaded("");
+    setStatus(result.status);
+  }
+
+  return (
+    <div className="flex flex-col gap-3 px-4 py-4">
+      <p className="font-mono text-xs tracking-wide text-muted">BULK IMPORT</p>
+      <div className="flex flex-wrap gap-2" role="group" aria-label="What to import">
+        {BULK_MODES.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            aria-pressed={mode === item.id}
+            onClick={() => {
+              setMode(item.id);
+              setStatus("");
+              setError("");
+            }}
+            className={choiceClass(mode === item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <p className="text-sm text-muted">{bulkHint(mode)}</p>
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="font-mono text-xs tracking-wide text-muted">PASTE</span>
+        <textarea className={area} value={text} onChange={(event) => { setText(event.target.value); setLoaded(""); }} placeholder={bulkPlaceholder(mode)} spellCheck={false} />
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <label className="inline-flex min-h-11 cursor-pointer items-center rounded-lg border border-border px-3 text-sm text-muted">
+          Load .txt
+          <input
+            type="file"
+            accept=".txt,text/plain"
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              readFile(file);
+            }}
+          />
+        </label>
+        <button type="button" onClick={add} className="inline-flex min-h-11 items-center rounded-lg border border-primary bg-raised px-3 text-sm text-fg">
+          Add to loot
+        </button>
+      </div>
+      {loaded ? <p className="text-sm text-muted">{loaded}</p> : null}
+      {error ? <p className="text-sm text-dead">{error}</p> : null}
+      {status ? <p className="text-sm text-primary">{status}</p> : null}
+    </div>
+  );
+}
 
 function boxName(id: string, notes: { id: string; title: string; boxIp?: string }[]): string {
   const note = notes.find((item) => item.id === id);
@@ -147,6 +275,7 @@ export function LootCard({ focusId = "" }: { focusId?: string }) {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState("");
   const [confirmClear, setConfirmClear] = useState(false);
+  const [entryMode, setEntryMode] = useState<"one" | "bulk">("one");
 
   function add() {
     const result = addLoot({ user, secret, kind, note: where, boxes: boxId ? [boxId] : [], pass, locked });
@@ -244,6 +373,16 @@ export function LootCard({ focusId = "" }: { focusId?: string }) {
           <p className="text-sm text-muted">{items.filter((item) => item.kind === "sshkey").length} private keys. Open the entry below to see the key. A key password is in the password list. The key itself is not.</p>
         ) : null}
       </div>
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-4">
+        <span className="font-mono text-xs tracking-wide text-muted">ADD</span>
+        <button type="button" aria-pressed={entryMode === "one"} onClick={() => setEntryMode("one")} className={choiceClass(entryMode === "one")}>
+          One entry
+        </button>
+        <button type="button" aria-pressed={entryMode === "bulk"} onClick={() => setEntryMode("bulk")} className={choiceClass(entryMode === "bulk")}>
+          Bulk import
+        </button>
+      </div>
+      {entryMode === "bulk" ? <BulkLootImport /> : (
       <div className="grid gap-3 px-4 py-4 sm:grid-cols-2">
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-mono text-xs tracking-wide text-muted">KIND</span>
@@ -301,12 +440,15 @@ export function LootCard({ focusId = "" }: { focusId?: string }) {
           </select>
         </label>
       </div>
+      )}
       <div className="flex flex-col gap-3 px-4 pb-4">
-        {notes.length === 0 ? <p className="text-sm text-muted">No boxes yet. A note on the Notes page is a box you can link.</p> : null}
-        {error ? <p className="text-sm text-dead">{error}</p> : null}
-        <button type="button" onClick={add} className="inline-flex min-h-11 w-fit items-center rounded-lg border border-primary bg-raised px-3 text-sm text-fg">
-          Save
-        </button>
+        {entryMode === "one" && notes.length === 0 ? <p className="text-sm text-muted">No boxes yet. A note on the Notes page is a box you can link.</p> : null}
+        {entryMode === "one" && error ? <p className="text-sm text-dead">{error}</p> : null}
+        {entryMode === "one" ? (
+          <button type="button" onClick={add} className="inline-flex min-h-11 w-fit items-center rounded-lg border border-primary bg-raised px-3 text-sm text-fg">
+            Save
+          </button>
+        ) : null}
         {items.length === 0 ? <p className="text-sm text-muted">Nothing saved yet.</p> : null}
         {items.map((item) => (
           <div key={item.id} id={`loot-item-${item.id}`} className={"rounded-lg bg-bg px-3 py-3" + (focusId === item.id || highlight === item.id ? " ring-2 ring-primary" : "")}>

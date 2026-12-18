@@ -74,6 +74,11 @@ export type LootItem = {
 };
 
 const KEY = "oscp-loot-v1";
+/** Saved loot rows. Bulk import stops here instead of dropping older rows. */
+export const LOOT_LIMIT = 80;
+/** A pasted list longer than this is refused. Rockyou belongs in Hydra. */
+export const BULK_LOOT_MAX_CHARS = 200_000;
+export const BULK_LOOT_MAX_LINES = 2_000;
 const EMPTY: LootItem[] = [];
 const KINDS = new Set<string>(LOOT_KINDS.map((item) => item.id));
 let items: LootItem[] = EMPTY;
@@ -118,14 +123,14 @@ function ensure() {
   loaded = true;
   try {
     const parsed = JSON.parse(localStorage.getItem(KEY) ?? "[]") as unknown;
-    items = Array.isArray(parsed) ? parsed.filter(valid).map((row) => normalise(row)).slice(0, 80) : [];
+    items = Array.isArray(parsed) ? parsed.filter(valid).map((row) => normalise(row)).slice(0, LOOT_LIMIT) : [];
   } catch {
     items = [];
   }
 }
 
 function save(next: LootItem[]) {
-  items = next.slice(0, 80);
+  items = next.slice(0, LOOT_LIMIT);
   if (typeof window !== "undefined") localStorage.setItem(KEY, JSON.stringify(items));
   emit();
 }
@@ -427,4 +432,202 @@ export function sshCrackSteps(item: LootItem, wordlist: string): { steps: { kind
   ];
   const command = `${bin} ${keyName} > ${hashName}\njohn --wordlist=${list} ${hashName}\njohn --show ${hashName}`;
   return { steps, command };
+}
+
+export type BulkLootMode = "user" | "pass" | "pair";
+
+export type BulkLootEntry = {
+  user: string;
+  secret: string;
+  kind: "user" | "pass";
+};
+
+export type BulkLootParse = {
+  entries: BulkLootEntry[];
+  invalid: number;
+};
+
+export type BulkLootPlan = {
+  entries: BulkLootEntry[];
+  duplicates: number;
+  invalid: number;
+  overflow: number;
+};
+
+export type BulkLootCounts = {
+  added: number;
+  duplicates: number;
+  invalid: number;
+  overflow: number;
+};
+
+function bulkTooBig(text: string): string | null {
+  if (text.length > BULK_LOOT_MAX_CHARS) {
+    return "That list is too big. Use a short .txt file. Rockyou belongs in Hydra.";
+  }
+  return null;
+}
+
+function bulkEntry(line: string, mode: BulkLootMode): BulkLootEntry | null {
+  if (mode === "user") {
+    return USER_NAME.test(line) ? { user: line, secret: "", kind: "user" } : null;
+  }
+  if (mode === "pass") {
+    return secretOk("pass", line) === null ? { user: "", secret: line, kind: "pass" } : null;
+  }
+  const cut = line.indexOf(":");
+  if (cut <= 0) return null;
+  const user = line.slice(0, cut).trim();
+  const secret = line.slice(cut + 1).trim();
+  if (!USER_NAME.test(user) || secretOk("pass", secret) !== null) return null;
+  return { user, secret, kind: "pass" };
+}
+
+/** Split a paste or a .txt file into loot rows.
+ *  Blank lines are dropped. User and pair lists skip a line that starts with #.
+ *  Password lists keep that line, because a password can start with #.
+ *  A pair splits on the first colon, so a colon inside the password stays. */
+export function parseBulkLoot(text: string, mode: BulkLootMode): BulkLootParse | { error: string } {
+  const tooBig = bulkTooBig(text);
+  if (tooBig) return { error: tooBig };
+  const body = text.replace(/^\uFEFF/, "");
+  const entries: BulkLootEntry[] = [];
+  let invalid = 0;
+  let rows = 0;
+  for (const raw of body.split(/\r?\n/)) {
+    rows += 1;
+    if (rows > BULK_LOOT_MAX_LINES) {
+      return { error: "That list is over 2,000 lines. Paste a short list. Rockyou belongs in Hydra." };
+    }
+    const line = raw.trim();
+    if (!line) continue;
+    if (mode !== "pass" && line.startsWith("#")) continue;
+    const entry = bulkEntry(line, mode);
+    if (!entry) {
+      invalid += 1;
+      continue;
+    }
+    entries.push(entry);
+  }
+  return { entries, invalid };
+}
+
+function rememberSaved(mode: BulkLootMode, existing: Pick<LootItem, "user" | "secret" | "kind" | "pass">[]): Set<string> {
+  const taken = new Set<string>();
+  for (const item of existing) {
+    if (mode === "user") {
+      if (item.user) taken.add(item.user);
+      continue;
+    }
+    if (mode === "pass") {
+      if (item.kind === "pass" && item.secret) taken.add(item.secret);
+      if (item.kind === "sshkey" && item.pass) taken.add(item.pass);
+      continue;
+    }
+    if (item.kind === "pass" && item.user && item.secret) taken.add(`${item.user}\0${item.secret}`);
+  }
+  return taken;
+}
+
+function bulkKey(mode: BulkLootMode, entry: BulkLootEntry): string {
+  if (mode === "user") return entry.user;
+  if (mode === "pass") return entry.secret;
+  return `${entry.user}\0${entry.secret}`;
+}
+
+/** Drop rows that are already saved, or that repeat earlier in the same paste.
+ *  Users match the Users list. Passwords match the Passwords list, including a key passphrase.
+ *  A pair matches the same username and the same password. New rows stop at the loot cap. */
+export function planBulkLoot(
+  text: string,
+  mode: BulkLootMode,
+  existing: Pick<LootItem, "user" | "secret" | "kind" | "pass">[],
+): BulkLootPlan | { error: string } {
+  const parsed = parseBulkLoot(text, mode);
+  if ("error" in parsed) return parsed;
+  const taken = rememberSaved(mode, existing);
+  const entries: BulkLootEntry[] = [];
+  let duplicates = 0;
+  let overflow = 0;
+  const room = Math.max(0, LOOT_LIMIT - existing.length);
+  for (const entry of parsed.entries) {
+    const key = bulkKey(mode, entry);
+    if (taken.has(key)) {
+      duplicates += 1;
+      continue;
+    }
+    if (entries.length >= room) {
+      overflow += 1;
+      continue;
+    }
+    taken.add(key);
+    entries.push(entry);
+  }
+  return { entries, duplicates, invalid: parsed.invalid, overflow };
+}
+
+function countWord(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+export function bulkLootStatus(mode: BulkLootMode, counts: BulkLootCounts): string {
+  const noun =
+    mode === "user"
+      ? counts.added === 1
+        ? "user"
+        : "users"
+      : mode === "pass"
+        ? counts.added === 1
+          ? "password"
+          : "passwords"
+        : counts.added === 1
+          ? "pair"
+          : "pairs";
+  const notes: string[] = [];
+  if (counts.duplicates > 0) notes.push(`${countWord(counts.duplicates, "duplicate", "duplicates")} skipped`);
+  if (counts.invalid > 0) notes.push(`${countWord(counts.invalid, "invalid line", "invalid lines")} skipped`);
+  if (counts.overflow === 1) notes.push(`1 was not added, the list holds ${LOOT_LIMIT}`);
+  else if (counts.overflow > 0) notes.push(`${counts.overflow} were not added, the list holds ${LOOT_LIMIT}`);
+  const extra = notes.length > 0 ? ` (${notes.join(", ")})` : "";
+  return `Added ${counts.added} ${noun}${extra}.`;
+}
+
+function emptyBulkError(mode: BulkLootMode): string {
+  if (mode === "user") return "Paste one username per line, or load a .txt file.";
+  if (mode === "pass") return "Paste one password per line, or load a .txt file.";
+  return "Paste one user:password per line, or load a .txt file.";
+}
+
+/** Save a pasted or uploaded list. Passwords stay passwords, even when the line looks like a hash. */
+export function importBulkLoot(text: string, mode: BulkLootMode): { error: string } | { status: string; added: number } {
+  ensure();
+  const plan = planBulkLoot(text, mode, getLoot());
+  if ("error" in plan) return plan;
+  if (plan.entries.length === 0 && plan.duplicates === 0 && plan.invalid === 0 && plan.overflow === 0) {
+    return { error: emptyBulkError(mode) };
+  }
+  if (plan.entries.length > 0) {
+    const stamp = Date.now().toString(36);
+    const next: LootItem[] = plan.entries.map((entry) => ({
+      id: `loot-${stamp}-${seq++}`,
+      user: entry.user,
+      secret: entry.secret,
+      kind: entry.kind,
+      note: "",
+      boxes: [],
+      pass: "",
+      locked: false,
+    }));
+    save([...next, ...getLoot()]);
+  }
+  const added = plan.entries.length;
+  return {
+    added,
+    status: bulkLootStatus(mode, {
+      added,
+      duplicates: plan.duplicates,
+      invalid: plan.invalid,
+      overflow: plan.overflow,
+    }),
+  };
 }
