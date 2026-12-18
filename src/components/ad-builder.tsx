@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Copy } from "lucide-react";
+import { CommandBlock } from "@/components/command-block";
 import { ToolRun } from "@/components/hydra-run";
 import { LootPick } from "@/components/loot-card";
 import { lootPull } from "@/lib/loot";
@@ -56,7 +56,6 @@ export function AdBuilder() {
   const dcEdited = useRef(false);
   const [form, setForm] = useState<AdInput>(blank);
   const [extra, setExtra] = useState<string[]>([]);
-  const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!dcEdited.current && globals.target) setForm((prev) => ({ ...prev, dc: globals.target }));
   }, [globals.target]);
@@ -69,17 +68,6 @@ export function AdBuilder() {
   const shown = ready ? [plan.command, ...extra.map(quoteHydraArg)].join(" ") : "";
   const show = (modes: AdMode[]) => modes.includes(form.mode);
   const needsLogin = show(["bh-all", "bh-dc", "bh-session", "cert-find", "cert-bh", "cert-req", "cert-shadow", "kb-user"]);
-
-  async function copy() {
-    if (!ready) return;
-    try {
-      await navigator.clipboard.writeText(shown);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1200);
-    } catch {
-      setCopied(false);
-    }
-  }
 
   return (
     <article className="min-w-0 overflow-hidden rounded-lg border border-primary bg-surface">
@@ -190,14 +178,7 @@ export function AdBuilder() {
         ) : null}
       </div>
       <div className="flex flex-col gap-3 px-4 pb-4">
-        <div className="flex items-center justify-between gap-2">
-          <p className="font-mono text-xs tracking-wide text-muted">COMMAND</p>
-          <button type="button" onClick={() => void copy()} disabled={!ready} className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs text-muted disabled:opacity-40">
-            <Copy className="size-3.5" aria-hidden="true" />
-            {copied ? "Copied" : "Copy"}
-          </button>
-        </div>
-        <pre className="max-w-full overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-bg p-3 font-mono text-xs leading-relaxed text-fg">{ready ? shown : "error" in plan ? plan.error : ""}</pre>
+        <CommandBlock storageKey={`ad:${form.mode}`} factory={shown} empty={"error" in plan ? plan.error : ""} />
         {ready ? <p className="text-sm text-fg">{plan.why}</p> : null}
         {ready ? (
           <ToolRun

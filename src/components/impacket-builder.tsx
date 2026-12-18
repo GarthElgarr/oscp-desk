@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Copy } from "lucide-react";
+import { CommandBlock } from "@/components/command-block";
 import { ToolRun } from "@/components/hydra-run";
 import { impacketPlan, impacketRunBody, type ImpacketInput, type ImpacketMode } from "@/lib/impacket-plan";
 import { quoteHydraArg } from "@/lib/hydra-args";
@@ -83,7 +83,6 @@ export function ImpacketBuilder() {
   const hostEdited = useRef(false);
   const [form, setForm] = useState<ImpacketInput>(blank);
   const [extra, setExtra] = useState<string[]>([]);
-  const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!hostEdited.current && globals.target) setForm((prev) => ({ ...prev, host: globals.target }));
   }, [globals.target]);
@@ -97,17 +96,6 @@ export function ImpacketBuilder() {
   const shown = ready ? [plan.command, ...extra.map(quoteHydraArg)].join(" ") : "";
   const show = (modes: ImpacketMode[]) => modes.includes(form.mode);
   const auth = show(["secrets-remote", "psexec", "smbexec", "wmiexec", "atexec", "mssql", "smbclient", "kerberoast", "gettgt", "getst", "lookupsid", "rpcdump", "samrdump", "adusers", "delegation", "services", "reg", "passwd", "addcomputer", "rbcd"]);
-
-  async function copy() {
-    if (!ready) return;
-    try {
-      await navigator.clipboard.writeText(shown);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1200);
-    } catch {
-      setCopied(false);
-    }
-  }
 
   return (
     <article className="min-w-0 overflow-hidden rounded-lg border border-primary bg-surface">
@@ -295,16 +283,12 @@ export function ImpacketBuilder() {
         ) : null}
       </div>
       <div className="flex flex-col gap-3 px-4 pb-4">
-        <div className="flex items-center justify-between gap-2">
-          <p className="font-mono text-xs tracking-wide text-muted">COMMAND</p>
-          <button type="button" onClick={() => void copy()} disabled={!ready} className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs text-muted disabled:opacity-40">
-            <Copy className="size-3.5" aria-hidden="true" />
-            {copied ? "Copied" : "Copy"}
-          </button>
-        </div>
-        <pre className="max-w-full overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-bg p-3 font-mono text-xs leading-relaxed text-fg">
-          {stopped ? stopped : ready ? shown : "error" in plan ? plan.error : ""}
-        </pre>
+        <CommandBlock
+          storageKey={`impacket:${form.mode}`}
+          factory={shown}
+          empty={stopped ? stopped : "error" in plan ? plan.error : ""}
+          blocked={stopped ?? ""}
+        />
         {ready ? <p className="text-sm text-fg">{plan.why}</p> : null}
         {ready && plan.run ? (
           <ToolRun

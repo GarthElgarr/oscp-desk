@@ -1,10 +1,22 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Copy } from "lucide-react";
+import { TunnelStepBlock } from "@/components/command-block";
 import { tunnelPlan, type ChiselMode, type PivotOs, type TunnelGraph, type TunnelTool } from "@/lib/tunnel-plan";
 import { transferPortWarning } from "@/lib/transfer-plan";
 import { listUploadFiles, type UploadsListing } from "@/lib/uploads";
 import { getGlobals, getGlobalsServer, subscribeGlobals } from "@/lib/desk-globals";
 import { useGlobalField } from "@/lib/use-global-field";
+import {
+  activeStep,
+  addCustomTunnelStep,
+  getCommandEdits,
+  getCommandEditsServer,
+  removeCustomTunnelStep,
+  resetTunnelBuilder,
+  subscribeCommandEdits,
+  tunnelStepKey,
+  updateCustomTunnelStep,
+} from "@/lib/command-edits";
 
 const control = "min-h-11 w-full rounded-lg border border-border bg-bg px-3 text-sm text-fg outline-none";
 
@@ -162,6 +174,14 @@ export function TunnelBuilder() {
   const [penelopePort, setPenelopePort] = useState("443");
   const [loopback, setLoopback] = useState(false);
   const [loopPort, setLoopPort] = useState("");
+  const edits = useSyncExternalStore(subscribeCommandEdits, getCommandEdits, getCommandEditsServer);
+  const [adding, setAdding] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [addTitle, setAddTitle] = useState("");
+  const [addSide, setAddSide] = useState("Kali");
+  const [addNotes, setAddNotes] = useState("");
+  const [addCommand, setAddCommand] = useState("");
+  const [addError, setAddError] = useState("");
 
   useEffect(() => {
     let gone = false;
@@ -224,7 +244,49 @@ export function TunnelBuilder() {
     ],
   );
 
-  const all = plan.steps.map((step, index) => `# ${index + 1}. ${step.side}: ${step.title}\n${step.cmd}`).join("\n\n");
+  const custom = edits.tunnelSteps.filter((step) => step.tool === "" || step.tool === tool);
+  const all = [
+    ...plan.steps.map((step, index) => {
+      const active = activeStep(edits, tunnelStepKey(os, step.id), {
+        side: step.side,
+        title: step.title,
+        notes: step.why,
+        command: step.cmd,
+      });
+      return `# ${index + 1}. ${active.side}: ${active.title}\n${active.command}`;
+    }),
+    ...custom.map((step, index) => `# ${plan.steps.length + index + 1}. ${step.side}: ${step.title}\n${step.command}`),
+  ].join("\n\n");
+
+  function addStep() {
+    const message = addCustomTunnelStep({
+      title: addTitle,
+      side: addSide,
+      notes: addNotes,
+      command: addCommand,
+      tool,
+    });
+    if (message) {
+      setAddError(message);
+      return;
+    }
+    setAddTitle("");
+    setAddSide("Kali");
+    setAddNotes("");
+    setAddCommand("");
+    setAddError("");
+    setAdding(false);
+  }
+
+  function resetAll() {
+    if (!confirmReset) {
+      setConfirmReset(true);
+      return;
+    }
+    resetTunnelBuilder();
+    setConfirmReset(false);
+    setAdding(false);
+  }
 
   return (
     <article className="min-w-0 overflow-visible rounded-lg border border-primary bg-surface">
@@ -378,27 +440,87 @@ export function TunnelBuilder() {
 
         <PathGraph graph={plan.graph} />
 
-        <div className="mt-4 flex items-center justify-between gap-2">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
           <p className="font-mono text-xs tracking-wide text-muted">STEPS</p>
-          <CopyButton text={all} />
+          <div className="flex flex-wrap items-center">
+            <button
+              type="button"
+              onClick={() => {
+                setAdding((open) => !open);
+                setConfirmReset(false);
+                setAddError("");
+              }}
+              className="inline-flex min-h-11 items-center rounded-lg px-2 text-xs text-muted hover:text-fg"
+            >
+              + Add command / step
+            </button>
+            <button
+              type="button"
+              onClick={resetAll}
+              className="inline-flex min-h-11 items-center rounded-lg px-2 text-xs text-muted hover:text-fg"
+            >
+              {confirmReset ? "Confirm reset" : "Reset all to factory"}
+            </button>
+            <CopyButton text={all} />
+          </div>
         </div>
+        <p className="mt-1 text-sm text-muted">
+          Modify edits one step. Save keeps it in this browser. Reset puts that step back. Copy uses the saved command.
+        </p>
+        {adding ? (
+          <div className="mt-3 flex flex-col gap-2 rounded-lg border border-border bg-bg p-3">
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="font-mono text-xs tracking-wide text-muted">TITLE</span>
+              <input className={control} value={addTitle} onChange={(event) => setAddTitle(event.target.value)} placeholder="Check the route" spellCheck={false} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="font-mono text-xs tracking-wide text-muted">SIDE</span>
+              <input className={control} value={addSide} onChange={(event) => setAddSide(event.target.value)} placeholder="Kali" spellCheck={false} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="font-mono text-xs tracking-wide text-muted">NOTES</span>
+              <textarea className={control + " min-h-20 py-2"} value={addNotes} onChange={(event) => setAddNotes(event.target.value)} placeholder="Why this step is here" spellCheck={false} />
+            </label>
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="font-mono text-xs tracking-wide text-muted">COMMAND</span>
+              <textarea className={control + " min-h-24 py-2 font-mono text-xs"} value={addCommand} onChange={(event) => setAddCommand(event.target.value)} placeholder="ip route" spellCheck={false} />
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={addStep} className="inline-flex min-h-11 items-center rounded-lg border border-primary bg-raised px-3 text-sm text-fg">
+                Add step
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAdding(false);
+                  setAddError("");
+                }}
+                className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted"
+              >
+                Cancel
+              </button>
+            </div>
+            {addError ? <p className="text-sm text-dead">{addError}</p> : null}
+            <p className="text-sm text-muted">This step stays on {tool === "chisel" ? "Chisel" : "Ligolo"}.</p>
+          </div>
+        ) : null}
         <ol className="mt-2 flex flex-col gap-3">
           {plan.steps.map((step, index) => (
-            <li key={step.title} className="rounded-lg border border-border bg-bg p-3">
-              <div className="flex items-start justify-between gap-2">
-                <p className="text-sm font-semibold text-fg">
-                  <span className="font-mono text-xs text-primary">
-                    {index + 1} {step.side}
-                  </span>
-                  <span className="mt-1 block">{step.title}</span>
-                </p>
-                <CopyButton text={step.cmd} />
-              </div>
-              <p className="mt-2 text-sm text-muted">{step.why}</p>
-              <pre className="mt-2 max-w-full overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-black p-3 font-mono text-xs leading-relaxed text-[#d6f5d6]">
-                {step.cmd}
-              </pre>
-            </li>
+            <TunnelStepBlock
+              key={step.id}
+              index={index + 1}
+              storageKey={tunnelStepKey(os, step.id)}
+              factory={{ side: step.side, title: step.title, notes: step.why, command: step.cmd }}
+            />
+          ))}
+          {custom.map((step, index) => (
+            <TunnelStepBlock
+              key={step.id}
+              index={plan.steps.length + index + 1}
+              factory={{ side: step.side, title: step.title, notes: step.notes, command: step.command }}
+              onSave={(next) => updateCustomTunnelStep(step.id, { ...next, tool: step.tool })}
+              onRemove={() => removeCustomTunnelStep(step.id)}
+            />
           ))}
         </ol>
       </div>

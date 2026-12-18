@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore, type ReactNode } from "react";
-import { Copy } from "lucide-react";
+import { CommandBlock } from "@/components/command-block";
 import { VenomBuilder } from "@/components/venom-builder";
 import { HashIdentifier } from "@/components/hash-identifier";
 import { LocalMatch } from "@/components/local-match";
@@ -141,45 +141,6 @@ function hashcatFlagWhy(flags: {
   return bits.join("");
 }
 
-function CopyBlock({
-  command,
-  empty,
-}: {
-  command: string;
-  empty: string;
-}) {
-  const [copied, setCopied] = useState(false);
-  async function copyCmd() {
-    if (!command) return;
-    try {
-      await navigator.clipboard.writeText(command);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1200);
-    } catch {
-      setCopied(false);
-    }
-  }
-  return (
-    <div>
-      <div className="mb-2 flex items-center justify-between">
-        <p className="font-mono text-xs tracking-wide text-muted">COMMAND</p>
-        <button
-          type="button"
-          onClick={copyCmd}
-          disabled={!command}
-          className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs text-muted hover:text-fg disabled:opacity-40"
-        >
-          <Copy className="size-3.5" aria-hidden="true" />
-          {copied ? "Copied" : "Copy"}
-        </button>
-      </div>
-      <pre className="max-w-full overflow-x-auto whitespace-pre-wrap break-words rounded-lg bg-bg p-3 font-mono text-xs leading-relaxed text-fg">
-        {command || empty}
-      </pre>
-    </div>
-  );
-}
-
 function Shell({
   title,
   blurb,
@@ -191,6 +152,7 @@ function Shell({
   stop,
   then,
   footer,
+  editKey,
 }: {
   title: string;
   blurb: string;
@@ -199,6 +161,7 @@ function Shell({
   empty: string;
   why: string;
   note: string;
+  editKey: string;
   stop?: boolean;
   then?: string;
   footer?: ReactNode;
@@ -212,7 +175,7 @@ function Shell({
       </div>
       <div className="grid gap-3 px-4 py-4 sm:grid-cols-2">{children}</div>
       <div className="flex flex-col gap-3 px-4 pb-4">
-        <CopyBlock command={command} empty={empty} />
+        <CommandBlock storageKey={editKey} factory={command} empty={empty} />
         {footer}
         <div>
           <p className="font-mono text-xs tracking-wide text-primary">WHAT IT DOES</p>
@@ -555,6 +518,7 @@ function HashcatBuilder() {
     <Shell
       title="hashcat"
       blurb="Pick the mode from the prefix. Paste one hash or name the file. Rockyou first. One rules pass only if that misses."
+      editKey={`builder:hashcat:${picked.id}:${attack}`}
       command={command}
       empty={outBad ? PLAIN_OUTPUT : "Choose a mode. The command appears when the file name is valid."}
       why={why + (username ? " --username tells hashcat the line is name:hash and the name is not part of the hash." : "") + hashcatFlagWhy({ workload, optimized, forceOpencl, hwmon, status, potOff, removeFound, increment })}
@@ -977,6 +941,7 @@ function JohnBuilder() {
     <Shell
       title="john"
       blurb="John wants its own hash file. Convert first, then the wordlist, then --show."
+      editKey={`builder:john:${job.id}:${attack}`}
       command={command}
       empty={potBad ? PLAIN_OUTPUT : "The file name has a character John would treat as a second argument. Use a plain path."}
       why={
@@ -1455,6 +1420,7 @@ function HydraBuilder() {
     <Shell
       title="hydra"
       blurb="A tiny list only. -t 1 is one try at a time. -f stops at the first hit. A form is built from one failed login, not from memory."
+      editKey={`builder:hydra:${svc.id}`}
       command={command}
       empty={hydraOut.trim() && !outputBasename(hydraOut.trim()) ? PLAIN_OUTPUT : rockyou || viewstate ? blocked : "Fill in the host. The command appears when the form text is safe to paste."}
       why={
@@ -1825,6 +1791,7 @@ function NxcBuilder() {
     <Shell
       title="nxc"
       blurb="Check the login on one host before you scan the subnet. A hash uses -H. A local SAM hash also needs --local-auth."
+      editKey={`builder:nxc:${proto}:${picked.id}`}
       command={command}
       empty={picked.outfile && outfile.trim() && !outputBasename(outfile.trim()) ? PLAIN_OUTPUT : blockNote || inputError || (rockyou ? "Rockyou does not belong in nxc. One password you already found." : "Fill in the target, the user, and the secret.")}
       why={nxcWhy(proto, picked.id, auth, local)}

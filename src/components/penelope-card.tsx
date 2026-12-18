@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Copy } from "lucide-react";
+import { CommandBlock } from "@/components/command-block";
 import { ShellTerm } from "@/components/shell-term";
 import { getGlobals, getGlobalsServer, subscribeGlobals } from "@/lib/desk-globals";
 import { getJobs, getJobsServer, launchJob, stopJob, subscribeJobs, syncJobs } from "@/lib/live-jobs";
@@ -222,18 +222,11 @@ export function PenelopeCard() {
         )}
       </div>
       <div className="flex flex-col gap-3 px-4 pb-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="font-mono text-xs tracking-wide text-muted">COMMAND</p>
-          <button type="button" onClick={() => ready && void copy("penelope", plan.command)} disabled={!ready} className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs text-muted disabled:opacity-40">
-            <Copy className="size-3.5" aria-hidden="true" />
-            {copied === "penelope" ? "Copied" : "Copy"}
-          </button>
-        </div>
-        <pre className="whitespace-pre-wrap break-all rounded-lg bg-bg p-3 font-mono text-xs leading-relaxed text-fg">{ready ? plan.command : plan.error}</pre>
+        <CommandBlock storageKey={`penelope:${mode}`} factory={ready ? plan.command : ""} empty={ready ? "" : plan.error} />
         {ready ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="font-mono text-xs text-muted">{plan.nc}</p>
-            <button type="button" onClick={() => void copy("nc", plan.nc)} className="inline-flex min-h-11 items-center rounded-lg px-2 text-xs text-muted">
+            <button type="button" onClick={() => void copy("nc", plan.nc)} className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs text-muted">
               {copied === "nc" ? "Copied" : "Copy nc"}
             </button>
           </div>
