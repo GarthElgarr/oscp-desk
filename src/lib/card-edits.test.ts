@@ -1,9 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {
+  COMMAND_EDITS_KEY,
+  addTunnelStep,
+  emptyCommandEdits,
+  parseCommandEdits,
+  saveOverride,
+  serialiseCommandEdits,
+} from "./command-edits.ts";
 import { REPORT_STORE_KEY } from "./report-model.ts";
 import {
   CARD_EDITS_KEY,
   applyBackup,
+  backupRestoredNote,
+  backupSavedNote,
   buildBackup,
   cardKey,
   cardSearchText,
@@ -13,6 +23,7 @@ import {
   overrideFromDraft,
   parseBackup,
   persistEdits,
+  resetAllNote,
   techniqueFields,
   withoutCard,
   type CardText,
@@ -149,7 +160,9 @@ test("backup export uses the dated filename and round-trips card edits plus cust
     [cardKey("method", "exam-order")]: { cmd: "nmap -Pn -p- <ip>", why: "Edited why." },
     [cardKey("ai", "ai-order")]: { title: "Lab order" },
   };
-  const steps = JSON.stringify({ hosts: [{ id: "h1", enumerationSteps: [{ id: "s1", text: "nmap <ip>" }] }] });
+  const steps = JSON.stringify({
+    hosts: [{ id: "h1", enumerationSteps: [{ id: "s1", text: "nmap <ip>" }] }],
+  });
   const built = buildBackup(cards, { [REPORT_STORE_KEY]: steps }, when);
   assert.equal(built.filename, "oscp-desk-backup-2026-12-18.json");
   assert.match(built.json, /nmap -Pn -p- <ip>/);
@@ -169,7 +182,14 @@ test("backup import rejects a file that is not a valid desk backup", () => {
   assert.equal(parseBackup("[]").ok, false);
   assert.equal(parseBackup("{}").ok, false);
   assert.equal(
-    parseBackup(JSON.stringify({ kind: "oscp-desk-card-backup", format: 2, savedAt: when.toISOString(), cards: {} })).ok,
+    parseBackup(
+      JSON.stringify({
+        kind: "oscp-desk-card-backup",
+        format: 2,
+        savedAt: when.toISOString(),
+        cards: {},
+      }),
+    ).ok,
     false,
   );
   assert.equal(
@@ -250,6 +270,184 @@ test("import writes card edits and custom steps, and leaves unrelated storage al
   const empty = buildBackup({}, {}, when).json;
   const cleared = applyBackup(store, empty);
   assert.equal(cleared.ok, true);
+  if (!cleared.ok) return;
+  assert.equal(cleared.restoredCommands, false);
   assert.equal(store.getItem(CARD_EDITS_KEY), null);
   assert.equal(store.getItem(REPORT_STORE_KEY), steps);
+});
+
+test("backup round-trips card edits, exam-report steps, command edits, and custom tunnel steps", () => {
+  const commands = serialiseCommandEdits(
+    addTunnelStep(
+      saveOverride(
+        emptyCommandEdits(),
+        "builder:udp:all",
+        { command: "udp-proto-scanner -p all 192.0.2.10" },
+        { command: "udp-proto-scanner -p all <ip>" },
+      ).doc,
+      {
+        title: "Check the route",
+        side: "Kali",
+        notes: "Placeholder only.",
+        command: "ip route",
+        tool: "ligolo",
+      },
+      "croute01",
+    ).doc,
+  );
+  const steps = JSON.stringify({ enumerationSteps: [{ text: "nmap -Pn <ip>" }] });
+  const cards = {
+    [cardKey("method", "exam-order")]: { cmd: "nmap -Pn -p- <ip>", why: "Edited why." },
+  };
+  const built = buildBackup(
+    cards,
+    { [REPORT_STORE_KEY]: steps, [COMMAND_EDITS_KEY]: commands },
+    when,
+  );
+  assert.match(built.json, /oscp-command-edits-v1/);
+  assert.match(built.json, /ip route/);
+  const parsed = parseBackup(built.json);
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  assert.equal(parsed.backup.format, 1);
+  assert.equal(parsed.backup.cards[cardKey("method", "exam-order")]?.cmd, "nmap -Pn -p- <ip>");
+  assert.equal(parsed.backup.storage?.[REPORT_STORE_KEY], steps);
+  const storedCommands = parseCommandEdits(parsed.backup.storage?.[COMMAND_EDITS_KEY] ?? "");
+  assert.equal(
+    storedCommands?.overrides["builder:udp:all"]?.command,
+    "udp-proto-scanner -p all 192.0.2.10",
+  );
+  assert.equal(storedCommands?.tunnelSteps[0]?.title, "Check the route");
+  assert.equal(storedCommands?.tunnelSteps[0]?.command, "ip route");
+  assert.equal(storedCommands?.tunnelSteps[0]?.tool, "ligolo");
+
+  const store = memory();
+  store.setItem(COMMAND_EDITS_KEY, serialiseCommandEdits(emptyCommandEdits()));
+  const applied = applyBackup(store, built.json);
+  assert.equal(applied.ok, true);
+  if (!applied.ok) return;
+  assert.equal(applied.restoredReport, true);
+  assert.equal(applied.restoredCommands, true);
+  assert.equal(loadEdits(store)[cardKey("method", "exam-order")]?.why, "Edited why.");
+  assert.equal(store.getItem(REPORT_STORE_KEY), steps);
+  const live = parseCommandEdits(store.getItem(COMMAND_EDITS_KEY) ?? "");
+  assert.equal(live?.overrides["builder:udp:all"]?.command, "udp-proto-scanner -p all 192.0.2.10");
+  assert.equal(live?.tunnelSteps.length, 1);
+});
+
+test("an older backup without command edits still restores and leaves command storage alone", () => {
+  const store = memory();
+  const previous = serialiseCommandEdits(
+    addTunnelStep(
+      saveOverride(
+        emptyCommandEdits(),
+        "builder:wfuzz:dir",
+        { command: "wfuzz -u http://192.0.2.10/FUZZ" },
+        { command: "wfuzz" },
+      ).doc,
+      { title: "Extra", side: "Kali", notes: "", command: "ss -lnt", tool: "chisel" },
+      "cstep02",
+    ).doc,
+  );
+  store.setItem(COMMAND_EDITS_KEY, previous);
+  store.setItem("oscp-loot-v1", "keep");
+  const steps = JSON.stringify({ enumerationSteps: [{ text: "curl http://192.0.2.10/" }] });
+  const legacy = JSON.stringify({
+    kind: "oscp-desk-card-backup",
+    format: 1,
+    savedAt: when.toISOString(),
+    cards: { [cardKey("method", "exam-order")]: { cmd: "nmap -Pn <ip>" } },
+    storage: { [REPORT_STORE_KEY]: steps },
+  });
+  const applied = applyBackup(store, legacy);
+  assert.equal(applied.ok, true);
+  if (!applied.ok) return;
+  assert.equal(applied.restoredReport, true);
+  assert.equal(applied.restoredCommands, false);
+  assert.equal(applied.commandEdits, undefined);
+  assert.equal(loadEdits(store)[cardKey("method", "exam-order")]?.cmd, "nmap -Pn <ip>");
+  assert.equal(store.getItem(REPORT_STORE_KEY), steps);
+  assert.equal(store.getItem(COMMAND_EDITS_KEY), previous);
+  assert.equal(store.getItem("oscp-loot-v1"), "keep");
+});
+
+test("a backup with an empty command document clears saved commands and custom tunnel steps", () => {
+  const store = memory();
+  store.setItem(
+    COMMAND_EDITS_KEY,
+    serialiseCommandEdits(
+      addTunnelStep(
+        saveOverride(
+          emptyCommandEdits(),
+          "snmp:commands",
+          { command: "snmpwalk -v2c -c public 192.0.2.10" },
+          { command: "snmpwalk" },
+        ).doc,
+        {
+          title: "Walk",
+          side: "Kali",
+          notes: "",
+          command: "snmpwalk -v2c -c public 192.0.2.10",
+          tool: "",
+        },
+        "cwalk01",
+      ).doc,
+    ),
+  );
+  const json = buildBackup(
+    { [cardKey("ai", "ai-order")]: { title: "Lab order" } },
+    { [COMMAND_EDITS_KEY]: serialiseCommandEdits(emptyCommandEdits()) },
+    when,
+  ).json;
+  const applied = applyBackup(store, json);
+  assert.equal(applied.ok, true);
+  if (!applied.ok) return;
+  assert.equal(applied.restoredCommands, true);
+  const live = parseCommandEdits(store.getItem(COMMAND_EDITS_KEY) ?? "");
+  assert.deepEqual(live?.overrides, {});
+  assert.deepEqual(live?.tunnelSteps, []);
+  assert.equal(loadEdits(store)[cardKey("ai", "ai-order")]?.title, "Lab order");
+});
+
+test("command edits that are not a command document are rejected without writing", () => {
+  const store = memory();
+  store.setItem(CARD_EDITS_KEY, '{"method:exam-order":{"cmd":"nmap <ip>"}}');
+  store.setItem(COMMAND_EDITS_KEY, serialiseCommandEdits(emptyCommandEdits()));
+  const bad = JSON.stringify({
+    kind: "oscp-desk-card-backup",
+    format: 1,
+    savedAt: when.toISOString(),
+    cards: { [cardKey("method", "exam-order")]: { cmd: "nmap -Pn <ip>" } },
+    storage: {
+      [COMMAND_EDITS_KEY]: JSON.stringify({ version: 2, overrides: {}, tunnelSteps: [] }),
+    },
+  });
+  const parsed = parseBackup(bad);
+  assert.equal(parsed.ok, false);
+  if (parsed.ok) return;
+  assert.equal(parsed.error, "That backup has command edits that are not valid.");
+  const applied = applyBackup(store, bad);
+  assert.equal(applied.ok, false);
+  assert.equal(store.getItem(CARD_EDITS_KEY), '{"method:exam-order":{"cmd":"nmap <ip>"}}');
+  assert.equal(parseCommandEdits(store.getItem(COMMAND_EDITS_KEY) ?? "")?.version, 1);
+});
+
+test("status copy names cards, report steps, command edits, and custom tunnel steps", () => {
+  assert.equal(
+    backupSavedNote(true, true),
+    "Backup downloaded. It includes methodology card edits, exam-report steps, builder and tunnel command edits, and custom tunnel steps.",
+  );
+  assert.equal(
+    backupSavedNote(false, true),
+    "Backup downloaded. It includes methodology card edits, builder and tunnel command edits, and custom tunnel steps.",
+  );
+  assert.match(backupSavedNote(true, false), /too large to include/);
+  assert.equal(
+    backupRestoredNote(true, true),
+    "Backup restored. Methodology card edits, exam-report steps, builder and tunnel command edits, and custom tunnel steps are back.",
+  );
+  assert.match(backupRestoredNote(true, false), /left unchanged/);
+  assert.match(backupRestoredNote(false, false), /Methodology card edits are back/);
+  assert.match(resetAllNote(), /factory settings/);
+  assert.match(resetAllNote(), /Custom tunnel steps were removed/);
 });

@@ -1,3 +1,11 @@
+import {
+  COMMAND_EDITS_KEY,
+  exportCommandEdits,
+  importCommandEdits,
+  parseCommandEdits,
+  resetAllCommandEdits,
+  serialiseCommandEdits,
+} from "./command-edits.ts";
 import { REPORT_EXTERNAL_EVENT, REPORT_STORE_KEY } from "./report-model.ts";
 
 /** Browser key for every customized methodology, cover, satellite, and AI card. */
@@ -7,10 +15,12 @@ export const BACKUP_KIND = "oscp-desk-card-backup";
 export const BACKUP_FORMAT = 1;
 
 /**
- * Other user-authored localStorage values included in a backup when they exist.
- * The exam report holds custom steps. Card `cmd` overrides are the command edits.
+ * Other user-authored localStorage values a backup may carry.
+ * The exam report holds custom steps and is included when it exists.
+ * Builder and tunnel command edits, including custom tunnel steps, are always
+ * written into a new backup. Older files omit that key and still restore.
  */
-export const COMPANION_KEYS = [REPORT_STORE_KEY] as const;
+export const COMPANION_KEYS = [REPORT_STORE_KEY, COMMAND_EDITS_KEY] as const;
 
 export type CompanionKey = (typeof COMPANION_KEYS)[number];
 
@@ -43,7 +53,9 @@ export type StorageLike = {
 const MAX_FIELD = 20_000;
 const MAX_CARDS = 2_000;
 const MAX_COMPANION = 1_500_000;
-const MAX_BACKUP_CHARS = 4_000_000;
+/** 200 saved commands and 40 custom tunnel steps can be several megabytes. */
+const MAX_COMMAND_COMPANION = 12_000_000;
+const MAX_BACKUP_CHARS = 16_000_000;
 const KEY_RE = /^(method|ai|sat):[a-z0-9][a-z0-9-]{0,80}$/;
 
 const EMPTY: CardEdits = {};
@@ -185,6 +197,10 @@ export function readCompanions(storage: StorageLike): Partial<Record<CompanionKe
   return out;
 }
 
+function companionMax(key: CompanionKey): number {
+  return key === COMMAND_EDITS_KEY ? MAX_COMMAND_COMPANION : MAX_COMPANION;
+}
+
 export function buildBackup(
   cards: CardEdits,
   companions: Partial<Record<CompanionKey, string>>,
@@ -199,7 +215,7 @@ export function buildBackup(
   const storage: Partial<Record<CompanionKey, string>> = {};
   for (const key of COMPANION_KEYS) {
     const value = companions[key];
-    if (typeof value === "string" && value.length > 0 && value.length <= MAX_COMPANION) {
+    if (typeof value === "string" && value.length > 0 && value.length <= companionMax(key)) {
       storage[key] = value;
     }
   }
@@ -274,10 +290,24 @@ export function parseBackup(raw: string): BackupResult {
       if (!COMPANION_KEYS.includes(key as CompanionKey)) {
         return { ok: false, error: "That backup has storage that is not valid." };
       }
-      if (typeof value !== "string" || value.length > MAX_COMPANION) {
-        return { ok: false, error: "That backup has storage that is not valid." };
+      const companion = key as CompanionKey;
+      if (typeof value !== "string" || value.length > companionMax(companion)) {
+        return {
+          ok: false,
+          error:
+            companion === COMMAND_EDITS_KEY
+              ? "That backup has command edits that are not valid."
+              : "That backup has storage that is not valid.",
+        };
       }
-      storage[key as CompanionKey] = value;
+      if (companion === COMMAND_EDITS_KEY) {
+        const commands = parseCommandEdits(value);
+        if (!commands)
+          return { ok: false, error: "That backup has command edits that are not valid." };
+        storage[companion] = serialiseCommandEdits(commands);
+        continue;
+      }
+      storage[companion] = value;
     }
     if (Object.keys(storage).length > 0) backup.storage = storage;
   }
@@ -287,9 +317,18 @@ export function parseBackup(raw: string): BackupResult {
 export function applyBackup(
   storage: StorageLike | null,
   raw: string,
-): { ok: true; cards: CardEdits; restoredReport: boolean } | { ok: false; error: string } {
+):
+  | {
+      ok: true;
+      cards: CardEdits;
+      restoredReport: boolean;
+      restoredCommands: boolean;
+      commandEdits?: string;
+    }
+  | { ok: false; error: string } {
   const parsed = parseBackup(raw);
   if (!parsed.ok) return parsed;
+  const commandEdits = parsed.backup.storage?.[COMMAND_EDITS_KEY];
   if (storage) {
     persistEdits(storage, parsed.backup.cards);
     const stored = parsed.backup.storage;
@@ -304,6 +343,8 @@ export function applyBackup(
     ok: true,
     cards: parsed.backup.cards,
     restoredReport: typeof parsed.backup.storage?.[REPORT_STORE_KEY] === "string",
+    restoredCommands: typeof commandEdits === "string",
+    commandEdits: typeof commandEdits === "string" ? commandEdits : undefined,
   };
 }
 
@@ -375,14 +416,36 @@ export function resetAllCards(): void {
   commit(EMPTY);
 }
 
-export function exportCardBackup(when = new Date()): { filename: string; json: string } {
-  ensure();
-  const storage = browserStorage();
-  const built = buildBackup(edits, storage ? readCompanions(storage) : {}, when);
-  return { filename: built.filename, json: built.json };
+/** Clears methodology card edits and every builder and tunnel command edit. */
+export function resetAllEdits(): void {
+  resetAllCards();
+  resetAllCommandEdits();
 }
 
-export function importCardBackup(raw: string): { ok: true } | { ok: false; error: string } {
+export function exportCardBackup(when = new Date()): {
+  filename: string;
+  json: string;
+  includesReport: boolean;
+  includesCommands: boolean;
+} {
+  ensure();
+  const storage = browserStorage();
+  const companions = storage ? readCompanions(storage) : {};
+  const commandRaw = exportCommandEdits();
+  companions[COMMAND_EDITS_KEY] = commandRaw;
+  const built = buildBackup(edits, companions, when);
+  return {
+    filename: built.filename,
+    json: built.json,
+    includesReport:
+      typeof companions[REPORT_STORE_KEY] === "string" && companions[REPORT_STORE_KEY].length > 0,
+    includesCommands: typeof built.backup.storage?.[COMMAND_EDITS_KEY] === "string",
+  };
+}
+
+export function importCardBackup(
+  raw: string,
+): { ok: true; restoredReport: boolean; restoredCommands: boolean } | { ok: false; error: string } {
   ensure();
   const applied = applyBackup(browserStorage(), raw);
   if (!applied.ok) return applied;
@@ -391,5 +454,44 @@ export function importCardBackup(raw: string): { ok: true } | { ok: false; error
   if (applied.restoredReport && typeof window !== "undefined") {
     window.dispatchEvent(new Event(REPORT_EXTERNAL_EVENT));
   }
-  return { ok: true };
+  if (applied.restoredCommands && applied.commandEdits) importCommandEdits(applied.commandEdits);
+  return {
+    ok: true,
+    restoredReport: applied.restoredReport,
+    restoredCommands: applied.restoredCommands,
+  };
+}
+
+function joinAnd(parts: string[]): string {
+  if (parts.length <= 1) return parts[0] ?? "";
+  if (parts.length === 2) return `${parts[0]} and ${parts[1]}`;
+  return `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
+}
+
+function backupParts(includeReport: boolean, includeCommands: boolean): string[] {
+  const parts = ["methodology card edits"];
+  if (includeReport) parts.push("exam-report steps");
+  if (includeCommands) {
+    parts.push("builder and tunnel command edits");
+    parts.push("custom tunnel steps");
+  }
+  return parts;
+}
+
+export function backupSavedNote(includesReport: boolean, includesCommands: boolean): string {
+  const note = `Backup downloaded. It includes ${joinAnd(backupParts(includesReport, includesCommands))}.`;
+  if (includesCommands) return note;
+  return `${note} Builder and tunnel command edits were too large to include.`;
+}
+
+export function backupRestoredNote(restoredReport: boolean, restoredCommands: boolean): string {
+  const parts = backupParts(restoredReport, restoredCommands);
+  parts[0] = "Methodology card edits";
+  const note = `Backup restored. ${joinAnd(parts)} are back.`;
+  if (restoredCommands) return note;
+  return `${note} That file had no command edits, so builder and tunnel commands were left unchanged.`;
+}
+
+export function resetAllNote(): string {
+  return "Methodology card edits and builder and tunnel command edits are back to factory settings. Custom tunnel steps were removed.";
 }
