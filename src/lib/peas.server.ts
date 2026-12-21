@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { gunzipSync } from "node:zlib";
-import { STANDARD_UPLOADS, peasBytesOk, peasHostOk, pickAsset, type StandardUpload } from "./peas";
+import { STANDARD_UPLOADS, peasBytesOk, peasHostOk, pickAsset, type StandardUpload } from "./peas.ts";
 import { isPivotAgent, pivotAssetPattern, type PivotArchConfig } from "./pivot-arch.ts";
 import { readPivotArch } from "./pivot-arch.server.ts";
 import { writePrivateFileAsync } from "./private-file.ts";
-import { uploadsRoot } from "./uploads.server";
+import { uploadsRoot } from "./uploads.server.ts";
 
 const run = promisify(execFile);
 
@@ -20,11 +20,21 @@ type Asset = { name: string; url: string };
 
 const FLATTEN_ZIP = `
 import sys, zipfile
+want = sys.argv[3]
+want_l = want.lower()
 z = zipfile.ZipFile(sys.argv[1])
+members = []
 for name in z.namelist():
-    base = name.replace("\\\\", "/").split("/")[-1]
-    if not base or base.startswith(".") or ".." in name.split("/"):
+    cleaned = name.replace("\\\\", "/")
+    parts = cleaned.split("/")
+    base = parts[-1] if parts else ""
+    if (not base or base.startswith(".") or ".." in parts or cleaned.startswith("/")
+            or (len(cleaned) > 1 and cleaned[1] == ":")):
         continue
+    members.append((name, base))
+matched = [(name, base) for name, base in members if base.lower() == want_l]
+chosen = matched if matched else members
+for name, base in chosen:
     open(sys.argv[2] + "/" + base, "wb").write(z.read(name))
 `;
 
@@ -61,7 +71,7 @@ async function releaseAssets(repo: string): Promise<Asset[] | string> {
   return assets;
 }
 
-async function unpack(
+export async function unpack(
   pack: "gzip" | "zip" | "tar",
   bytes: Buffer,
   want: string,
@@ -80,10 +90,12 @@ async function unpack(
     await mkdir(out);
     await writePrivateFileAsync(archive, bytes);
     const script = pack === "zip" ? FLATTEN_ZIP : FLATTEN_TAR;
-    await run("python3", ["-c", script, archive, out], { timeout: 30_000 });
+    const args = pack === "zip" ? ["-c", script, archive, out, want] : ["-c", script, archive, out];
+    await run("python3", args, { timeout: 30_000 });
     const names = await readdir(out);
     const exact = names.find((name) => name === want);
-    const picked = exact ?? (names.length === 1 ? names[0] : "");
+    const insensitive = names.find((name) => name.toLowerCase() === want.toLowerCase());
+    const picked = exact ?? insensitive ?? (names.length === 1 ? names[0] : "");
     if (!picked) return "the archive did not contain one binary";
     return await readFile(path.join(out, picked));
   } catch (err) {

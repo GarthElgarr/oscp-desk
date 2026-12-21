@@ -66,6 +66,7 @@ test("pivot agents default to amd64 and keep the served file names", () => {
     "accesschk.exe",
     "pspy64",
     "GodPotato-NET4.exe",
+    "SharpHound.exe",
   ]) {
     assert.equal(isPivotAgent(name), false);
     assert.equal(pivotAssetPattern(name, "amd64"), null);
@@ -75,7 +76,7 @@ test("pivot agents default to amd64 and keep the served file names", () => {
 
 test("the amd64 asset patterns stay the ones on the standard uploads", () => {
   for (const item of STANDARD_UPLOADS) {
-    if (item.pack === "raw") {
+    if (item.pack === "raw" || !isPivotAgent(item.name)) {
       assert.equal(isPivotAgent(item.name), false);
       continue;
     }

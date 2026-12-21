@@ -304,10 +304,11 @@ export function UploadsPanel() {
             Put the file in the default uploads folder, or set a custom folder and upload into that.
             Port 80 serves both, so anyone who can reach this machine on port 80 can download the
             files. Paste the command on the target. The address is your tun0 address. 127.0.0.1 is
-            this desk, and the target cannot reach it. linpeas, winpeas, accesschk.exe,
-            chisel_agent, chisel_agent.exe, ligolo_agent, and ligolo_agent.exe are fetched into the
-            default folder when it is opened. The tunnel builder uses the names chisel_agent,
-            chisel_agent.exe, ligolo_agent, and ligolo_agent.exe. Nothing here is executed.
+            this desk, and the target cannot reach it. linpeas, winpeas, accesschk.exe, pspy64,
+            GodPotato-NET4.exe, SharpHound.exe, chisel_agent, chisel_agent.exe, ligolo_agent, and
+            ligolo_agent.exe are fetched into the default folder when it is opened. The tunnel
+            builder uses the names chisel_agent, chisel_agent.exe, ligolo_agent, and
+            ligolo_agent.exe. Nothing here is executed.
           </p>
         </div>
         <div className="flex flex-col gap-4 px-4 py-4">
@@ -404,8 +405,8 @@ export function UploadsPanel() {
           <p className="text-sm text-muted">
             Linux and Windows are chosen separately. The served names stay chisel_agent,
             chisel_agent.exe, ligolo_agent, and ligolo_agent.exe. Update standard files downloads
-            the selected architecture. linpeas, winpeas, accesschk.exe, pspy64, and
-            GodPotato-NET4.exe stay as they are.
+            the selected architecture. linpeas, winpeas, accesschk.exe, pspy64,
+            GodPotato-NET4.exe, and SharpHound.exe stay as they are.
           </p>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="flex min-w-48 flex-col gap-1 text-sm">

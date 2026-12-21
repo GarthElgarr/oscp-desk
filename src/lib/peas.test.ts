@@ -46,6 +46,8 @@ test("an HTML page is not saved as a transfer file", () => {
   exe[1] = 0x5a;
   assert.equal(peasBytesOk("chisel_agent.exe", 9000, exe), true);
   assert.equal(peasBytesOk("ligolo_agent.exe", 9000, exe), true);
+  assert.equal(peasBytesOk("SharpHound.exe", 9000, exe), true);
+  assert.equal(peasBytesOk("SharpHound.exe", 9000, html), false);
   const elf = new Uint8Array(80);
   elf.set([0x7f, 0x45, 0x4c, 0x46]);
   assert.equal(peasBytesOk("chisel_agent", 9000, elf), true);
@@ -72,6 +74,7 @@ test("Ligolo and Chisel uploads keep their release assets and use unambiguous na
     "chisel_agent.exe",
     "pspy64",
     "GodPotato-NET4.exe",
+    "SharpHound.exe",
     "ligolo_agent",
     "ligolo_agent.exe",
   ]);
@@ -115,4 +118,40 @@ test("Ligolo and Chisel uploads keep their release assets and use unambiguous na
       ["chisel-win", "chisel_agent.exe"],
     ],
   );
+  assert.deepEqual(
+    TRANSFER_PRESETS.filter((item) => item.id === "sharphound").map((item) => [item.id, item.file]),
+    [["sharphound", "SharpHound.exe"]],
+  );
+});
+
+test("SharpHound.exe is the non-debug Windows zip from the latest release", () => {
+  const item = STANDARD_UPLOADS.find((row) => row.name === "SharpHound.exe");
+  assert.ok(item);
+  assert.equal(item?.pack, "zip");
+  if (!item || item.pack !== "zip") return;
+  assert.equal(item.repo, "SpecterOps/SharpHound");
+  assert.equal(item.asset, "^SharpHound_v[0-9][0-9.]*_windows_x86\\.zip$");
+
+  const latest = [
+    "SharpHound_v2.18.0+debug_windows_x86.zip",
+    "SharpHound_v2.18.0+debug_windows_x86.zip.sha256",
+    "SharpHound_v2.18.0_windows_x86.zip",
+    "SharpHound_v2.18.0_windows_x86.zip.sha256",
+    "version.txt",
+  ];
+  assert.equal(pickAsset(latest, item.asset), "SharpHound_v2.18.0_windows_x86.zip");
+  assert.equal(pickAsset(["SharpHound_v2.18.0+debug_windows_x86.zip", "version.txt"], item.asset), null);
+  assert.equal(
+    pickAsset(
+      ["SharpHound_v2.17.1_windows_x86.zip", "SharpHound_v2.17.1+debug_windows_x86.zip"],
+      item.asset,
+    ),
+    "SharpHound_v2.17.1_windows_x86.zip",
+  );
+
+  const exe = new Uint8Array(80);
+  exe[0] = 0x4d;
+  exe[1] = 0x5a;
+  assert.equal(peasBytesOk("SharpHound.exe", 1_371_648, exe), true);
+  assert.equal(peasBytesOk("SharpHound.exe", 200, exe), false);
 });

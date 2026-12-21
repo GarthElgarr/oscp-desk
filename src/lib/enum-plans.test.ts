@@ -127,6 +127,7 @@ test("the transfer bundle names every client and the share copy", () => {
   assert.ok(names.includes("linpeas.sh"));
   assert.ok(names.includes("winPEASx64.exe"));
   assert.ok(names.includes("accesschk.exe"));
+  assert.ok(names.includes("SharpHound.exe"));
 });
 
 test("the buffer helper fills the listener and does not invent a jump", () => {
