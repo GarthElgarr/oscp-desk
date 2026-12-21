@@ -38,6 +38,12 @@ export const STANDARD_UPLOADS = [
     url: "https://github.com/BeichenDream/GodPotato/releases/latest/download/GodPotato-NET4.exe",
   },
   {
+    name: "SharpHound.exe",
+    pack: "zip",
+    repo: "SpecterOps/SharpHound",
+    asset: "^SharpHound_v[0-9][0-9.]*_windows_x86\\.zip$",
+  },
+  {
     name: "ligolo_agent",
     pack: "tar",
     repo: "nicocha30/ligolo-ng",
