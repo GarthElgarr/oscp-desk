@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { exportCardBackup, importCardBackup, resetAllCards } from "@/lib/card-edits";
+import {
+  backupRestoredNote,
+  backupSavedNote,
+  exportCardBackup,
+  importCardBackup,
+  resetAllEdits,
+  resetAllNote,
+} from "@/lib/card-edits";
 
 const button = "inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted";
 
@@ -15,7 +22,7 @@ function download(filename: string, json: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-/** Home-page controls for saving card edits to disk and putting every card back to factory. */
+/** Home-page controls for card edits, exam-report steps, and builder and tunnel commands. */
 export function CardBackupBar() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [note, setNote] = useState("");
@@ -26,7 +33,7 @@ export function CardBackupBar() {
     download(file.filename, file.json);
     setConfirmReset(false);
     setBad(false);
-    setNote("Backup downloaded.");
+    setNote(backupSavedNote(file.includesReport, file.includesCommands));
   }
 
   function restore(file: File) {
@@ -41,7 +48,7 @@ export function CardBackupBar() {
           return;
         }
         setBad(false);
-        setNote("Backup restored.");
+        setNote(backupRestoredNote(result.restoredReport, result.restoredCommands));
       })
       .catch(() => {
         setBad(true);
@@ -55,10 +62,10 @@ export function CardBackupBar() {
       setNote("");
       return;
     }
-    resetAllCards();
+    resetAllEdits();
     setConfirmReset(false);
     setBad(false);
-    setNote("All cards are back to factory settings.");
+    setNote(resetAllNote());
   }
 
   return (
@@ -80,7 +87,7 @@ export function CardBackupBar() {
         />
       </label>
       <button type="button" onClick={resetAll} className={button}>
-        {confirmReset ? "Confirm reset all" : "Reset all cards"}
+        {confirmReset ? "Confirm reset all" : "Reset all edits"}
       </button>
       {confirmReset ? (
         <button type="button" onClick={() => setConfirmReset(false)} className={button}>

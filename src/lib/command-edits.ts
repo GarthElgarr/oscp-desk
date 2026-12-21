@@ -4,6 +4,7 @@
  * The live copy is in localStorage (`COMMAND_EDITS_KEY`).
  * `exportCommandEdits` and `importCommandEdits` are the JSON a home-page
  * backup can store and restore without knowing the rest of the shape.
+ * `resetAllCommandEdits` clears every saved command and custom tunnel step.
  */
 
 export const COMMAND_EDITS_KEY = "oscp-command-edits-v1";
@@ -79,6 +80,7 @@ const listeners = new Set<() => void>();
 type MemoryStorage = {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 };
 
 let backing: MemoryStorage | null = null;
@@ -456,6 +458,28 @@ export function resetTunnelBuilder() {
   ensure();
   const next = resetTunnelToFactory(current);
   if (next !== current) commit(next);
+}
+
+function removeRaw() {
+  if (backing) {
+    if (backing.removeItem) backing.removeItem(COMMAND_EDITS_KEY);
+    else backing.setItem(COMMAND_EDITS_KEY, serialiseCommandEdits(emptyDoc()));
+    return;
+  }
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(COMMAND_EDITS_KEY);
+  } catch {
+    /* The in-memory copy is already empty. */
+  }
+}
+
+/** Drops every builder override and every custom tunnel step. */
+export function resetAllCommandEdits(): void {
+  ensure();
+  current = emptyDoc();
+  removeRaw();
+  emit();
 }
 
 export function exportCommandEdits(): string {

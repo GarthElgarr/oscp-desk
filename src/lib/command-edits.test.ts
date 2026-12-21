@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   activeCommand,
   activeStep,
+  addCustomTunnelStep,
   addTunnelStep,
   COMMAND_EDITS_KEY,
   createTunnelStepId,
@@ -15,6 +16,7 @@ import {
   parseCommandEdits,
   reloadCommandEdits,
   removeTunnelStep,
+  resetAllCommandEdits,
   resetOverride,
   resetTunnelToFactory,
   saveCommandOverride,
@@ -181,6 +183,9 @@ test("saved edits persist in storage and import replaces them", () => {
     setItem(key, value) {
       data.set(key, value);
     },
+    removeItem(key) {
+      data.delete(key);
+    },
   });
   try {
     assert.equal(saveCommandOverride("udp:tftp", { command: "udp-proto-scanner -p tftp 192.0.2.10" }, { command: "" }), null);
@@ -194,6 +199,15 @@ test("saved edits persist in storage and import replaces them", () => {
     const restored = importCommandEdits(exported);
     assert.ok(restored);
     assert.equal(getCommandEdits().overrides["udp:tftp"]?.command, "udp-proto-scanner -p tftp 192.0.2.10");
+    assert.equal(
+      addCustomTunnelStep({ title: "Route", side: "Kali", notes: "", command: "ip route", tool: "ligolo" }),
+      null,
+    );
+    assert.equal(getCommandEdits().tunnelSteps.length, 1);
+    resetAllCommandEdits();
+    assert.deepEqual(getCommandEdits().overrides, {});
+    assert.deepEqual(getCommandEdits().tunnelSteps, []);
+    assert.equal(data.has(COMMAND_EDITS_KEY), false);
   } finally {
     installCommandEditStorage(null);
   }
