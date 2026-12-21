@@ -52,6 +52,20 @@ for member in t.getmembers():
         open(sys.argv[2] + "/" + base, "wb").write(handle.read())
 `;
 
+function sidecarName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return (
+    lower === "license" ||
+    lower.startsWith("license.") ||
+    lower === "readme" ||
+    lower.startsWith("readme.") ||
+    lower.endsWith(".md") ||
+    lower.endsWith(".txt") ||
+    lower.endsWith(".pdb") ||
+    lower.endsWith(".config")
+  );
+}
+
 async function releaseAssets(repo: string): Promise<Asset[] | string> {
   const response = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
     headers: { accept: "application/vnd.github+json", "user-agent": "oscp-desk" },
@@ -92,7 +106,8 @@ export async function unpack(
     const script = pack === "zip" ? FLATTEN_ZIP : FLATTEN_TAR;
     const args = pack === "zip" ? ["-c", script, archive, out, want] : ["-c", script, archive, out];
     await run("python3", args, { timeout: 30_000 });
-    const names = await readdir(out);
+    const extracted = await readdir(out);
+    const names = extracted.filter((name) => !sidecarName(name));
     const exact = names.find((name) => name === want);
     const insensitive = names.find((name) => name.toLowerCase() === want.toLowerCase());
     const picked = exact ?? insensitive ?? (names.length === 1 ? names[0] : "");

@@ -17,6 +17,36 @@ function peBytes(size = 9000): Buffer {
   return bytes;
 }
 
+async function tarWith(entries: { name: string; data: Buffer }[]): Promise<Buffer> {
+  const dir = await mkdtemp(path.join(tmpdir(), "oscp-tar-"));
+  try {
+    const spec = path.join(dir, "entries.json");
+    const archive = path.join(dir, "archive.tar.gz");
+    await writeFile(
+      spec,
+      JSON.stringify(entries.map((entry) => ({ name: entry.name, data: entry.data.toString("base64") }))),
+    );
+    await run("python3", [
+      "-c",
+      `
+import json, sys, tarfile, base64, io
+entries = json.load(open(sys.argv[1]))
+with tarfile.open(sys.argv[2], "w:gz") as t:
+    for entry in entries:
+        data = base64.b64decode(entry["data"])
+        info = tarfile.TarInfo(entry["name"])
+        info.size = len(data)
+        t.addfile(info, io.BytesIO(data))
+`,
+      spec,
+      archive,
+    ]);
+    return await readFile(archive);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
 async function zipWith(entries: { name: string; data: Buffer }[]): Promise<Buffer> {
   const dir = await mkdtemp(path.join(tmpdir(), "oscp-zip-"));
   try {
@@ -98,4 +128,27 @@ test("zip unpack ignores path traversal and still takes a single renamed binary"
   assert.ok(Buffer.isBuffer(renamed));
   if (!Buffer.isBuffer(renamed)) return;
   assert.equal(renamed.equals(exe), true);
+
+  const ligolo = await zipWith([
+    { name: "LICENSE", data: Buffer.from("license text") },
+    { name: "README.md", data: Buffer.from("# agent") },
+    { name: "agent.exe", data: exe },
+  ]);
+  const ligoloUnpacked = await unpack("zip", ligolo, "ligolo_agent.exe");
+  assert.ok(Buffer.isBuffer(ligoloUnpacked));
+  if (!Buffer.isBuffer(ligoloUnpacked)) return;
+  assert.equal(ligoloUnpacked.equals(exe), true);
+
+  const linux = Buffer.alloc(10_000, 0);
+  linux.set([0x7f, 0x45, 0x4c, 0x46]);
+  const ligoloTar = await tarWith([
+    { name: "LICENSE", data: Buffer.from("license text") },
+    { name: "README.md", data: Buffer.from("# agent") },
+    { name: "agent", data: linux },
+  ]);
+  const tarUnpacked = await unpack("tar", ligoloTar, "ligolo_agent");
+  assert.ok(Buffer.isBuffer(tarUnpacked));
+  if (!Buffer.isBuffer(tarUnpacked)) return;
+  assert.equal(tarUnpacked.equals(linux), true);
+  assert.equal(peasBytesOk("ligolo_agent", tarUnpacked.length, tarUnpacked.subarray(0, 80)), true);
 });
