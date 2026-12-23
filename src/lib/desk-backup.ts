@@ -26,6 +26,16 @@ import {
   type CommandEditsDocument,
 } from "./command-edits.ts";
 import {
+  CARD_LAYOUT_KEY,
+  getCardLayout,
+  importCardLayout,
+  layoutHasAny,
+  parseCardLayout,
+  reloadCardLayout,
+  serialiseCardLayout,
+  type CardLayoutDocument,
+} from "./card-layout.ts";
+import {
   CUSTOM_CARDS_KEY,
   getCustomCards,
   importCustomCards,
@@ -75,6 +85,7 @@ const MAX_NOTE_CHARS = 200_000;
 export type DeskBackupSection =
   | "cardEdits"
   | "customCards"
+  | "cardLayout"
   | "commandEdits"
   | "notes"
   | "loot"
@@ -88,6 +99,7 @@ export type DeskBackupV2 = {
   exportedAt: string;
   cardEdits?: CardEdits;
   customCards?: CustomCardsDocument;
+  cardLayout?: CardLayoutDocument;
   commandEdits?: CommandEditsDocument;
   notes?: BoxNote[];
   loot?: LootItem[];
@@ -115,6 +127,7 @@ export type DeskBackupImport =
 const SECTION_LABEL: Record<DeskBackupSection, string> = {
   cardEdits: "card edits",
   customCards: "custom cards",
+  cardLayout: "card layout",
   commandEdits: "command edits",
   notes: "notes",
   loot: "loot",
@@ -179,6 +192,25 @@ function parseReportSection(value: unknown): ExamReport | null | undefined {
   return migrateReport(value);
 }
 
+function parseLayoutSection(value: unknown): CardLayoutDocument | null {
+  let parsed: unknown = value;
+  if (typeof value === "string") {
+    try {
+      parsed = JSON.parse(value) as unknown;
+    } catch {
+      return null;
+    }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const row = parsed as { hidden?: unknown; cardOrder?: unknown; sectionOrder?: unknown };
+  if (row.hidden !== undefined && !Array.isArray(row.hidden)) return null;
+  if (row.cardOrder !== undefined && (!row.cardOrder || typeof row.cardOrder !== "object" || Array.isArray(row.cardOrder))) {
+    return null;
+  }
+  if (row.sectionOrder !== undefined && !Array.isArray(row.sectionOrder)) return null;
+  return parseCardLayout(JSON.stringify(parsed));
+}
+
 function parseCustomSection(value: unknown): CustomCardsDocument | null {
   let parsed: unknown = value;
   if (typeof value === "string") {
@@ -234,6 +266,7 @@ function includedSections(backup: DeskBackupV2): DeskBackupSection[] {
   if (backup.customCards && (backup.customCards.cards.length > 0 || Object.keys(backup.customCards.checks).length > 0)) {
     included.push("customCards");
   }
+  if (backup.cardLayout && layoutHasAny(backup.cardLayout)) included.push("cardLayout");
   if (
     backup.commandEdits &&
     (Object.keys(backup.commandEdits.overrides).length > 0 || backup.commandEdits.tunnelSteps.length > 0)
@@ -252,6 +285,7 @@ export function buildDeskBackup(storage: StorageLike, when: Date): DeskBackupExp
   const live = typeof window !== "undefined";
   const cardEdits = live ? getCardEdits() : parseStoredEdits(storage.getItem(CARD_EDITS_KEY));
   const customCards = live ? getCustomCards() : parseCustomCards(storage.getItem(CUSTOM_CARDS_KEY));
+  const cardLayout = live ? getCardLayout() : parseCardLayout(storage.getItem(CARD_LAYOUT_KEY));
   const commandEdits = live
     ? getCommandEdits()
     : (parseCommandEdits(storage.getItem(COMMAND_EDITS_KEY) ?? "") ?? {
@@ -270,6 +304,7 @@ export function buildDeskBackup(storage: StorageLike, when: Date): DeskBackupExp
     exportedAt: when.toISOString(),
     cardEdits,
     customCards,
+    cardLayout,
     commandEdits,
     notes,
     loot,
@@ -289,6 +324,7 @@ function notifyLiveStores(restored: DeskBackupSection[]) {
   if (typeof window === "undefined") return;
   if (restored.includes("notes")) reloadNotes();
   if (restored.includes("loot")) reloadLoot();
+  if (restored.includes("cardLayout")) reloadCardLayout();
   if (restored.includes("preferences")) {
     reloadGlobals();
     reloadMatrixColor();
@@ -343,6 +379,17 @@ function applyV2(storage: StorageLike, row: Record<string, unknown>): DeskBackup
       const result = importCustomCards(custom);
       if (!result.ok) skipped.push("customCards");
       else restored.push("customCards");
+    }
+  }
+
+  if (row.cardLayout !== undefined) {
+    const layout = parseLayoutSection(row.cardLayout);
+    if (!layout) skipped.push("cardLayout");
+    else {
+      storage.setItem(CARD_LAYOUT_KEY, serialiseCardLayout(layout));
+      const result = importCardLayout(layout);
+      if (!result.ok) skipped.push("cardLayout");
+      else restored.push("cardLayout");
     }
   }
 
@@ -440,6 +487,7 @@ export function importDeskBackup(raw: string, storage: StorageLike | null = brow
     row.app === DESK_BACKUP_APP ||
     row.cardEdits !== undefined ||
     row.customCards !== undefined ||
+    row.cardLayout !== undefined ||
     row.notes !== undefined ||
     row.loot !== undefined ||
     row.ticks !== undefined;
@@ -461,6 +509,7 @@ export function exportDeskBackup(when = new Date()): DeskBackupExport {
       exportedAt: when.toISOString(),
       cardEdits: {},
       customCards: parseCustomCards(null),
+      cardLayout: parseCardLayout(null),
       commandEdits: { version: 1, overrides: {}, tunnelSteps: [] },
       notes: [],
       loot: [],
@@ -486,7 +535,7 @@ export function backupRestoredNote(result: Extract<DeskBackupImport, { ok: true 
   restored[0] = restored[0] ? restored[0][0]!.toUpperCase() + restored[0].slice(1) : restored[0];
   let note = `Backup restored. ${joinAnd(restored)} ${result.restored.length === 1 ? "is" : "are"} back.`;
   if (result.legacy) {
-    note += " Notes, loot, custom cards, ticks, and preferences were left unchanged.";
+    note += " Notes, loot, custom cards, card layout, ticks, and preferences were left unchanged.";
   }
   if (result.skipped.length > 0) {
     note += ` ${joinAnd(labels(result.skipped))} could not be read and ${result.skipped.length === 1 ? "was" : "were"} left unchanged.`;
@@ -495,9 +544,9 @@ export function backupRestoredNote(result: Extract<DeskBackupImport, { ok: true 
 }
 
 export function resetAllNote(): string {
-  return "Methodology card edits and builder and tunnel command edits are back to factory settings. Custom tunnel steps were removed. Notes, loot, the report, custom cards, and ticks were left unchanged.";
+  return "Methodology card edits and builder and tunnel command edits are back to factory settings. Custom tunnel steps were removed. Notes, loot, the report, custom cards, card layout, and ticks were left unchanged.";
 }
 
 export function resetConfirmNote(): string {
-  return "This clears card edits and command edits. Notes, loot, the report, custom cards, and ticks stay.";
+  return "This clears card edits and command edits. Notes, loot, the report, custom cards, card layout, and ticks stay.";
 }
