@@ -270,6 +270,8 @@ const PLACES: SearchHit[] = [
   { key: "tunnel", label: "Tunnel builder", section: "Builders", anchor: "builder-tunnel", tool: "tunnel", blob: "chisel ligolo tunnel pivot socks" },
   { key: "wfuzz", label: "wfuzz builder", section: "Builders", anchor: "builder-wfuzz", tool: "wfuzz", blob: "wfuzz fuzz vhost" },
   { key: "impacket", label: "Impacket builder", section: "Builders", anchor: "builder-impacket", tool: "impacket", blob: "impacket secretsdump psexec smb wmiexec" },
+  { key: "smbclient", label: "smbclient builder", section: "Builders", anchor: "builder-smb", tool: "smb", blob: "smbclient smb shares list connect workgroup" },
+  { key: "smbmap", label: "smbmap builder", section: "Builders", anchor: "builder-smb", tool: "smb", blob: "smbmap smb shares list download upload recursive" },
   { key: "ad", label: "BloodHound, Certipy, Kerbrute", section: "Builders", anchor: "builder-ad", tool: "ad", blob: "bloodhound certipy kerbrute adcs shadow spray userenum" },
   { key: "basic", label: "Base64 user and password", section: "Passwords", anchor: "builder-basic", tool: "basic", blob: "base64 basic auth delimiter burp username password" },
   { key: "mail", label: "Mail client", section: "Services", anchor: "builder-mail", tool: "mail", blob: "smtp pop3 imap starttls stls ehlo vrfy mail client" },

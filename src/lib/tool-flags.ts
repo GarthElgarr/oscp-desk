@@ -58,9 +58,9 @@ const CERTIPY = [
   "-template", "-ca", "-upn", "-ldap-scheme",
 ];
 const KERBRUTE = ["-d", "--dc", "-o", "-out", "-output", "-op", "--outputprefix", "--safe", "--delay", "-v", "--verbose", "--downgrade"];
-const SMBCLIENT = ["-N", "-L", "-U"];
+const SMBCLIENT = ["-N", "-L", "-U", "-W", "-p", "-c", "--pw-nt-hash"];
 const ENUM4LINUX_FLAGS = ["-A", "-u", "-p"];
-const SMBMAP = ["-H", "-u", "-p"];
+const SMBMAP = ["-H", "-u", "-p", "-d", "-P", "-r", "-R", "-A", "--depth", "--download", "--upload"];
 const RPCCLIENT = ["-U", "-N"];
 
 export const TOOL_FLAGS: readonly ToolFlags[] = [

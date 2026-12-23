@@ -12,6 +12,14 @@ test("the directory and buffer tabs are named dirs and bof", () => {
   const study = readFileSync(new URL("../components/study-builders.tsx", import.meta.url), "utf8");
   assert.match(study, /id="builder-dirs"/);
   assert.match(study, /id="builder-bof"/);
+  assert.match(study, /id="builder-smb"/);
+  assert.match(study, /aria-pressed=\{value === option.id\}/);
+  const smb = study.slice(study.indexOf("export function SmbBuilder"));
+  assert.equal(smb.includes('<Field label="TOOL"><select'), false);
+  assert.match(smb, /SMB_TOOLS/);
+  const desk = readFileSync(new URL("../components/method-desk.tsx", import.meta.url), "utf8");
+  assert.match(desk, /\{ key: "smbclient", label: "smbclient builder", section: "Builders", anchor: "builder-smb", tool: "smb"/);
+  assert.match(desk, /\{ key: "smbmap", label: "smbmap builder", section: "Builders", anchor: "builder-smb", tool: "smb"/);
 });
 
 test("the nxc card builds -M lsassy for the SMB LSASS action", () => {
