@@ -53,6 +53,7 @@ import {
 } from "./desk-backup.ts";
 import { getGlobals, reloadGlobals, setGlobals, subscribeGlobals } from "./desk-globals.ts";
 import { SEARCH_INTEREST_KEY, SEARCH_NOTES_KEY } from "./desk-prefs.ts";
+import { NET_TRAFFIC_STYLE_KEY, readNetTrafficStyle, writeNetTrafficStyle } from "./net-traffic.ts";
 import {
   AD_HOUR_KEY,
   AI_DONE_KEY,
@@ -198,6 +199,7 @@ function seedDesk() {
   setMatrixColor("#4696ff");
   setGlobals({ localIp: "192.0.2.20", iface: "tun0", target: "192.0.2.10" });
   setExam({ on: false, host: "", startedAt: 0 });
+  writeNetTrafficStyle("spectrum");
 }
 
 test("a v2 backup round-trips every desk section and refreshes live stores", () => {
@@ -228,6 +230,7 @@ test("a v2 backup round-trips every desk section and refreshes live stores", () 
   replaceLoot([]);
   localStorage.setItem(METHOD_DONE_KEY, JSON.stringify(["other"]));
   setMatrixColor("#5aa878");
+  writeNetTrafficStyle("terminal");
 
   let cardTicks = 0;
   let customTicks = 0;
@@ -292,6 +295,8 @@ test("a v2 backup round-trips every desk section and refreshes live stores", () 
   assert.equal(getMatrixColor(), "#4696ff");
   assert.equal(getGlobals().target, "192.0.2.10");
   assert.equal(getExam().on, false);
+  assert.equal(file.backup.preferences?.netTrafficStyle, "spectrum");
+  assert.equal(readNetTrafficStyle(), "spectrum");
   assert.match(backupRestoredNote(restored), /Card edits, custom cards/);
 
   stopCards();
@@ -640,6 +645,33 @@ test("an invalid exam flag section is skipped and the rest of a v2 file still re
   assert.equal(getCardEdits()[method]?.title, "Flags skipped");
   assert.equal(localStorage.getItem(EXAM_FLAGS_KEY), kept);
   assert.equal(getExamFlags().ad[0]?.proof, true);
+});
+
+test("a v2 backup round-trips the NET I/O style, and an older preferences file leaves it alone", () => {
+  resetLive();
+  seedDesk();
+  writeNetTrafficStyle("oscilloscope");
+  const file = exportDeskBackup(when);
+  assert.equal(file.backup.preferences?.netTrafficStyle, "oscilloscope");
+  writeNetTrafficStyle("classic");
+  const restored = importDeskBackup(file.json);
+  assert.equal(restored.ok, true);
+  if (!restored.ok) return;
+  assert.equal(restored.restored.includes("preferences"), true);
+  assert.equal(readNetTrafficStyle(), "oscilloscope");
+  assert.equal(localStorage.getItem(NET_TRAFFIC_STYLE_KEY), "oscilloscope");
+
+  writeNetTrafficStyle("gauges");
+  const older = JSON.stringify({
+    schemaVersion: 2,
+    app: DESK_BACKUP_APP,
+    exportedAt: when.toISOString(),
+    preferences: { searchNotes: "older notes" },
+  });
+  const olderRestored = importDeskBackup(older);
+  assert.equal(olderRestored.ok, true);
+  assert.equal(readNetTrafficStyle(), "gauges");
+  assert.equal(localStorage.getItem(SEARCH_NOTES_KEY), "older notes");
 });
 
 test("reset all edits leaves notes, loot, the report, custom cards, and ticks", () => {

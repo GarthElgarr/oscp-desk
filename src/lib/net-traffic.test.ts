@@ -3,16 +3,31 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { deskToken, guardNodeRequest } from "./api-guard.server.ts";
 import {
+  NET_TRAFFIC_STYLE_DEFAULT,
+  NET_TRAFFIC_STYLE_KEY,
+  NET_TRAFFIC_STYLES,
+  arcPath,
+  blockGlyph,
+  blockHistogram,
   counterDelta,
+  cycleNetTrafficStyle,
+  eqLitSegments,
   formatBytesPerSec,
   formatPacketsPerSec,
+  nextNetTrafficStyle,
+  parseNetTrafficStyle,
   parseProcNetDev,
+  peakHoldCaps,
   pushCapped,
   rateBetween,
+  readNetTrafficStyle,
   rollingPeakBps,
+  sharedScale,
   sortInterfaces,
   sparkPoints,
+  sparkPointsScaled,
   sumInterfaces,
+  writeNetTrafficStyle,
   type NetIfaceCounters,
 } from "./net-traffic.ts";
 import { PROC_NET_DEV, readNetTraffic } from "./net-traffic.server.ts";
@@ -141,6 +156,66 @@ test("reading counters stays available on this Linux host and fails closed elsew
   assert.deepEqual(missing, { timestampMs: 7, available: false, interfaces: [] });
   const other = readNetTraffic({ now: 8, platform: "darwin" });
   assert.deepEqual(other, { timestampMs: 8, available: false, interfaces: [] });
+});
+
+test("NET I/O styles cycle through all five looks and persist the choice", () => {
+  assert.deepEqual([...NET_TRAFFIC_STYLES], ["oscilloscope", "spectrum", "gauges", "terminal", "classic"]);
+  assert.equal(parseNetTrafficStyle("spectrum"), "spectrum");
+  assert.equal(parseNetTrafficStyle("nope"), NET_TRAFFIC_STYLE_DEFAULT);
+  assert.equal(parseNetTrafficStyle(null), "classic");
+  assert.equal(nextNetTrafficStyle("classic"), "oscilloscope");
+  assert.equal(nextNetTrafficStyle("oscilloscope"), "spectrum");
+  assert.equal(nextNetTrafficStyle("spectrum"), "gauges");
+  assert.equal(nextNetTrafficStyle("gauges"), "terminal");
+  assert.equal(nextNetTrafficStyle("terminal"), "classic");
+
+  const bag = new Map<string, string>();
+  const storage = {
+    getItem(key: string) {
+      return bag.has(key) ? bag.get(key)! : null;
+    },
+    setItem(key: string, value: string) {
+      bag.set(key, value);
+    },
+  };
+  assert.equal(readNetTrafficStyle(storage), "classic");
+  assert.equal(writeNetTrafficStyle("gauges", storage), "gauges");
+  assert.equal(storage.getItem(NET_TRAFFIC_STYLE_KEY), "gauges");
+  assert.equal(readNetTrafficStyle(storage), "gauges");
+  assert.equal(cycleNetTrafficStyle(storage), "terminal");
+  assert.equal(readNetTrafficStyle(storage), "terminal");
+  writeNetTrafficStyle("classic", storage);
+  assert.equal(cycleNetTrafficStyle(storage), "oscilloscope");
+});
+
+test("style helpers scale traces, peak-hold caps, EQ segments, and terminal blocks", () => {
+  assert.equal(sharedScale([0, 4], [1, 2]), 4);
+  assert.equal(sparkPointsScaled([0, 10], 100, 20, 10, 0), "0.0,20.0 100.0,0.0");
+  assert.deepEqual(peakHoldCaps([1, 4, 2, 3], 2), [1, 4, 4, 3]);
+  assert.equal(eqLitSegments(0, 10, 8), 0);
+  assert.equal(eqLitSegments(10, 10, 8), 8);
+  assert.equal(eqLitSegments(5, 10, 8), 4);
+  assert.equal(blockGlyph(0, 8), "▁");
+  assert.equal(blockGlyph(8, 8), "█");
+  assert.equal(blockHistogram([0, 8], 8, 8), "▁█");
+  assert.match(arcPath(36, 38, 26, 150, 390), /^M /);
+});
+
+test("the live widget keeps the interface selector, pause toggle, and skips CSS keyframes", () => {
+  const widget = readFileSync(new URL("../components/net-traffic.tsx", import.meta.url), "utf8");
+  assert.match(widget, /net-traffic-iface/);
+  assert.match(widget, /All/);
+  assert.match(widget, /Pause/);
+  assert.match(widget, /Live/);
+  assert.match(widget, /document\.hidden/);
+  assert.match(widget, /\/api\/net-traffic/);
+  assert.match(widget, /cycleNetTrafficStyle/);
+  assert.match(widget, /OscilloscopeView/);
+  assert.match(widget, /SpectrumView/);
+  assert.match(widget, /GaugesView/);
+  assert.match(widget, /TerminalView/);
+  assert.match(widget, /ClassicSpark/);
+  assert.doesNotMatch(widget, /@keyframes|animation:/);
 });
 
 test("the net-traffic API is loopback-only like the other desk routes", () => {
