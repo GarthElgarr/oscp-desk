@@ -3,17 +3,15 @@ import { namedTargets } from "@/lib/exam-block";
 import { jobId } from "@/lib/live-jobs.server";
 import { examGuard } from "@/lib/scope-guard.server";
 import { startUdpScan, udpRequest } from "@/lib/udp-scan.server";
+import { readJsonBody } from "@/lib/read-json";
 
 export const Route = createFileRoute("/api/udp")({
   server: {
     handlers: {
       POST: async ({ request }) => {
-        let body: unknown;
-        try {
-          body = await request.json();
-        } catch {
-          return new Response("The request was not JSON.\n", { status: 400 });
-        }
+        const parsed = await readJsonBody(request);
+        if (!parsed.ok) return new Response(`${parsed.error}\n`, { status: parsed.status });
+        const body = parsed.value;
         const scan = udpRequest(body);
         if (!scan) {
           return new Response("Give one IPv4 address and a probe name. This page only runs Cisco's udp-proto-scanner.\n", { status: 400 });

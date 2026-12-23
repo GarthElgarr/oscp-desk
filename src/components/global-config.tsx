@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { deskFetch } from "@/lib/desk-fetch";
 import { getGlobals, getGlobalsServer, setGlobals, subscribeGlobals } from "@/lib/desk-globals";
 import { noteManualLocalIp, refreshTunnelAddress, useTunnelWatch } from "@/lib/tun0-sync";
-import { postExam, type ExamPost } from "@/lib/exam-client";
+import { fetchExam, postExam, type ExamPost } from "@/lib/exam-client";
 import { getExam, getExamServer, setExam, subscribeExam } from "@/lib/exam-lock";
 import { examAttemptLocked, ipInScope, ledgerPristine, type ExamHost, type ExamLedger } from "@/lib/exam-ledger";
 import { blankReport, loadReport, publishReport, sendHostToReport } from "@/lib/report-model";
@@ -265,14 +264,18 @@ export function GlobalConfig() {
     (async () => {
       const local = getExam();
       try {
-        const res = await deskFetch("/api/exam");
+        const loaded = await fetchExam();
         if (cancel) return;
-        if (!res.ok) {
-          setProblem("The exam ledger did not load. Retry from a button once the desk answers.");
+        if (!loaded.ledger) {
+          setProblem(loaded.error || "The exam ledger did not load. Retry from a button once the desk answers.");
           return;
         }
-        let next = (await res.json()) as ExamLedger;
-        if (cancel) return;
+        let next = loaded.ledger;
+        if (loaded.error) {
+          setProblem(loaded.error);
+          setLedger(next);
+          return;
+        }
         if (ledgerPristine(next) && (local.startedAt > 0 || local.host || local.on !== next.on)) {
           const migrated = await postExam({ action: "patch", on: local.on, startedAt: local.startedAt });
           if (migrated.ledger) next = migrated.ledger;
@@ -357,18 +360,21 @@ export function GlobalConfig() {
           <p className="font-mono text-xs tracking-wide text-primary">EXAM LOCK</p>
           <button
             type="button"
-            disabled={!ready}
-            onClick={() => void push({ action: "patch", on: !exam.on })}
+            disabled={!ready || Boolean(ledger && exam.on && examAttemptLocked(ledger))}
+            onClick={() => void push({ action: "patch", on: !(ledger?.on ?? exam.on) })}
             className={"inline-flex min-h-11 items-center rounded-lg border px-3 text-sm disabled:opacity-40 " + (exam.on ? "border-primary bg-raised text-fg" : "border-border text-muted")}
           >
-            {exam.on ? "On" : "Off, lab only"}
+            {!ready ? "Loading" : exam.on ? "Turn off" : "Turn on"}
           </button>
         </div>
         <p className="mt-2 text-sm text-muted">
           {exam.on
             ? "On for the OSCP exam. No spoofing, no sqlmap, no mass scanner, no Burp Pro, and no chatbot. The AI desk is hidden. Meterpreter and Metasploit modules are one machine, and not for pivoting. A failed attempt still locks. A normal msfvenom shell and multi/handler are allowed on every machine. This desk does not call a model."
-            : "Off. The desk will build lab commands the exam does not allow, including a relay, Meterpreter on more than one machine, and the AI desk. Turn it back on before the exam."}
+            : "Off, lab only. The desk will build lab commands the exam does not allow, including a relay, Meterpreter on more than one machine, and the AI desk. Turn it back on before the exam."}
         </p>
+        {ledger && exam.on && examAttemptLocked(ledger) ? (
+          <p className="mt-2 text-sm text-fg">Exam lock stays on after a Meterpreter attempt. A failed attempt still counts.</p>
+        ) : null}
         {exam.on ? <p className="mt-2 text-sm text-muted">{rule.text}</p> : null}
         {exam.on ? (
           <div className="mt-2 flex flex-wrap items-center gap-2">

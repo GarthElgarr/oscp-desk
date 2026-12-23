@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { nmapReportHtml } from "@/lib/nmap-html";
 import { listScanNames, nmapHttp, readScanNmap, readScanXml } from "@/lib/nmap-scan.server";
+import { readJsonBody } from "@/lib/read-json";
 
 export const Route = createFileRoute("/api/nmap")({
   server: {
@@ -26,12 +27,9 @@ export const Route = createFileRoute("/api/nmap")({
         return new Response(xml, { headers: { "content-type": "application/xml; charset=utf-8", "cache-control": "no-store" } });
       },
       POST: async ({ request }) => {
-        let body: unknown;
-        try {
-          body = await request.json();
-        } catch {
-          return new Response("The request was not JSON.\n", { status: 400 });
-        }
+        const parsed = await readJsonBody(request);
+        if (!parsed.ok) return new Response(`${parsed.error}\n`, { status: parsed.status });
+        const body = parsed.value;
         return nmapHttp(body);
       },
     },

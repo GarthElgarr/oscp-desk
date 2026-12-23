@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-import { networkInterfaces } from "node:os";
 import { guardDecision, type GuardDenial } from "./api-guard.ts";
 
 /**
@@ -21,14 +20,9 @@ export function deskToken(): string {
   return minted;
 }
 
+/** The desk answers on loopback only. A VPN or LAN address is not a desk host. */
 export function deskNames(): Set<string> {
-  const names = new Set<string>(["localhost", "127.0.0.1", "::1"]);
-  for (const entries of Object.values(networkInterfaces())) {
-    for (const entry of entries ?? []) {
-      if (entry.address) names.add(entry.address.toLowerCase());
-    }
-  }
-  return names;
+  return new Set<string>(["localhost", "127.0.0.1", "::1"]);
 }
 
 export function guardNodeRequest(input: {

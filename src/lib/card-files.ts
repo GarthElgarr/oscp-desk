@@ -31,5 +31,5 @@ export function downloadSelectedCards(ids: string[], when = new Date()): { note:
   if ("error" in file) return { note: file.error, bad: true };
   downloadJson(file.filename, file.json);
   const n = file.pack.cards.length;
-  return { note: `Downloaded ${n} ${n === 1 ? "card" : "cards"}.`, bad: false };
+  return { note: `Exported ${n} ${n === 1 ? "card" : "cards"}.`, bad: false };
 }

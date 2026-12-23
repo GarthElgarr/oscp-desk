@@ -9,5 +9,9 @@ test("an exam ledger error sits at the top of the lock box and a success clears 
   const scope = ui.indexOf(">SCOPE<");
   assert.ok(banner > 0 && banner < title && title < scope);
   assert.match(ui, /setProblem\(result\.error \? result\.error : ""\)/);
+  assert.match(ui, /Turn off/);
+  assert.match(ui, /Turn on/);
+  assert.match(ui, /fetchExam/);
+  assert.equal(ui.includes('{exam.on ? "On" : "Off, lab only"}'), false);
   assert.equal(ui.includes('{problem ? <p className="mt-2 text-sm text-fg">{problem}</p>'), false);
 });

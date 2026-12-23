@@ -12,10 +12,11 @@ test("a missing page says it is not on this desk and links home", () => {
   assert.match(root, /notFoundComponent:\s*DeskNotFound/);
 });
 
-test("the session picker is not named like a hook", () => {
+test("the Penelope card is a cheat sheet for a Kali terminal", () => {
   const card = readFileSync(new URL("../components/penelope-card.tsx", import.meta.url), "utf8");
-  assert.match(card, /function pickSession/);
-  assert.equal(card.includes("function useSession"), false);
+  assert.match(card, /Penelope cheat sheet/);
+  assert.match(card, /Paste the line into your own Kali terminal/);
+  assert.equal(card.includes("Start Penelope"), false);
 });
 
 test("the dev server does not add CORS in front of the API guard", () => {

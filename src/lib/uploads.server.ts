@@ -68,6 +68,17 @@ export function validateCustomFolder(folder: string): { path: string } | { error
   if (!path.isAbsolute(trimmed)) return { error: "The custom folder must be an absolute path, such as /tmp/transfer." };
   const resolved = path.resolve(trimmed);
   if (resolved === path.parse(resolved).root) return { error: "Pick a folder you created, not the filesystem root." };
+  const blocked = ["/etc", "/proc", "/sys", "/dev", "/root", "/boot", "/bin", "/sbin", "/usr", "/lib", "/lib64", "/var", "/run"];
+  if (blocked.some((prefix) => resolved === prefix || resolved.startsWith(`${prefix}/`))) {
+    return { error: "Pick a transfer folder you created, not a system directory." };
+  }
+  const desk = path.resolve(process.cwd());
+  for (const name of ["data", "scans", ".git"]) {
+    const hidden = path.join(desk, name);
+    if (resolved === hidden || resolved.startsWith(`${hidden}${path.sep}`)) {
+      return { error: "Pick a transfer folder, not the desk data or scans folder." };
+    }
+  }
   return { path: resolved };
 }
 

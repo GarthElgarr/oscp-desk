@@ -114,9 +114,11 @@ test("a custom folder is created, listed beside the default folder, and cleared"
     const relativeFolder = validateCustomFolder("tmp/transfer");
     const nulFolder = validateCustomFolder("/tmp/a\0b");
     const rootFolder = validateCustomFolder("/");
+    const etcFolder = validateCustomFolder("/etc");
     assert.ok("error" in relativeFolder);
     assert.ok("error" in nulFolder);
     assert.ok("error" in rootFolder);
+    assert.ok("error" in etcFolder);
     if ("error" in relativeFolder) assert.match(relativeFolder.error, /absolute path/);
     if ("error" in nulFolder) assert.match(nulFolder.error, /NUL/);
     if ("error" in rootFolder) assert.match(rootFolder.error, /filesystem root/);

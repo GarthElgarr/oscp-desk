@@ -33,9 +33,14 @@ function cleanBoxIp(value: unknown): string {
 function asNote(value: unknown): BoxNote | null {
   if (!value || typeof value !== "object") return null;
   const row = value as Partial<BoxNote>;
-  if (typeof row.id !== "string" || row.id.length === 0) return null;
+  if (typeof row.id !== "string" || row.id.length === 0 || row.id.length > 80) return null;
   if (typeof row.title !== "string" || typeof row.body !== "string") return null;
-  return { id: row.id, title: row.title, body: row.body, boxIp: cleanBoxIp(row.boxIp) };
+  return {
+    id: row.id,
+    title: row.title.slice(0, 200),
+    body: row.body.slice(0, 200_000),
+    boxIp: cleanBoxIp(row.boxIp),
+  };
 }
 
 /** Old notes have no box. Those load unassigned. A bad row is dropped. */
