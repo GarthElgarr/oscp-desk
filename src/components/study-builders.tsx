@@ -10,6 +10,8 @@ import { getExam, getExamServer, subscribeExam } from "@/lib/exam-lock";
 import { bannedCommand } from "@/lib/exam-rules";
 import { FFUF_LISTS, ffufPlan, type FfufMode } from "@/lib/ffuf-plan";
 import { getGlobals, getGlobalsServer, subscribeGlobals } from "@/lib/desk-globals";
+import { DESK_BACKUP_EVENT } from "@/lib/desk-backup";
+import { AD_HOUR_KEY } from "@/lib/desk-ticks";
 import { lootPull } from "@/lib/loot";
 import { smbEnumPlan, type SmbAuth, type SmbTool } from "@/lib/smb-enum-plan";
 import { sqliPlan, type SqliStep } from "@/lib/sqli-plan";
@@ -198,18 +200,24 @@ export function AdHourBuilder() {
   const [hosts, setHosts] = useState("");
   const [done, setDone] = useState<string[]>([]);
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem("oscp-desk-ad-hour-v1");
-      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
-      if (Array.isArray(parsed)) setDone(parsed.filter((item) => typeof item === "string"));
-    } catch {
-      setDone([]);
+    function loadHour() {
+      try {
+        const raw = localStorage.getItem(AD_HOUR_KEY);
+        const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+        if (Array.isArray(parsed)) setDone(parsed.filter((item) => typeof item === "string"));
+        else setDone([]);
+      } catch {
+        setDone([]);
+      }
     }
+    loadHour();
+    window.addEventListener(DESK_BACKUP_EVENT, loadHour);
+    return () => window.removeEventListener(DESK_BACKUP_EVENT, loadHour);
   }, []);
   function toggle(key: string) {
     setDone((current) => {
       const next = current.includes(key) ? current.filter((item) => item !== key) : [...current, key];
-      localStorage.setItem("oscp-desk-ad-hour-v1", JSON.stringify(next));
+      localStorage.setItem(AD_HOUR_KEY, JSON.stringify(next));
       return next;
     });
   }

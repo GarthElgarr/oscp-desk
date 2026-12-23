@@ -25,6 +25,7 @@ import { getExam, getExamServer, subscribeExam } from "@/lib/exam-lock";
 import { previewPathPrefix } from "@/lib/preview-path-prefix";
 import { clearJobs, clearRunsAndLoot, getJobs, getJobsServer, subscribeJobs, syncJobs } from "@/lib/live-jobs";
 import { CardBackupBar } from "@/components/card-backup-bar";
+import { DESK_BACKUP_EVENT } from "@/lib/desk-backup";
 import { CardEditForm, CustomPill, EditCardButton, EditedPill } from "@/components/card-edit-controls";
 import { AddCustomCardPanel, CustomCardForm } from "@/components/custom-card-form";
 import { InCardChecks } from "@/components/in-card-checks";
@@ -284,6 +285,15 @@ export function MethodDesk() {
     setDone(loadIds(STORE));
     setUnsure(loadIds(UNSURE_STORE));
     setReady(true);
+  }, []);
+
+  useEffect(() => {
+    function onRestore() {
+      setDone(loadIds(STORE));
+      setUnsure(loadIds(UNSURE_STORE));
+    }
+    window.addEventListener(DESK_BACKUP_EVENT, onRestore);
+    return () => window.removeEventListener(DESK_BACKUP_EVENT, onRestore);
   }, []);
 
   useEffect(() => {

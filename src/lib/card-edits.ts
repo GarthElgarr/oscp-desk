@@ -416,6 +416,23 @@ export function resetAllCards(): void {
   commit(EMPTY);
 }
 
+/** Replace every methodology, cover, satellite, and AI card edit. */
+export function replaceCardEdits(next: CardEdits): CardEdits {
+  ensure();
+  const clean = sanitizeEdits(next);
+  commit(clean);
+  return clean;
+}
+
+/** Re-read card edits from storage and tell open desks. */
+export function reloadCardEdits(): void {
+  if (typeof window === "undefined") return;
+  loaded = true;
+  const storage = browserStorage();
+  edits = storage ? loadEdits(storage) : EMPTY;
+  emit();
+}
+
 /** Clears methodology card edits and every builder and tunnel command edit. */
 export function resetAllEdits(): void {
   resetAllCards();
@@ -493,5 +510,5 @@ export function backupRestoredNote(restoredReport: boolean, restoredCommands: bo
 }
 
 export function resetAllNote(): string {
-  return "Methodology card edits and builder and tunnel command edits are back to factory settings. Custom tunnel steps were removed.";
+  return "Methodology card edits and builder and tunnel command edits are back to factory settings. Custom tunnel steps were removed. Notes, loot, the report, custom cards, and ticks were left unchanged.";
 }

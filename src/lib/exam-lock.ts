@@ -1,4 +1,5 @@
-const KEY = "oscp-desk-exam-v1";
+export const EXAM_LOCK_KEY = "oscp-desk-exam-v1";
+const KEY = EXAM_LOCK_KEY;
 
 export type ExamLock = {
   on: boolean;
@@ -20,19 +21,32 @@ function emit() {
   for (const listener of listeners) listener();
 }
 
-function ensure() {
-  if (loaded || typeof window === "undefined") return;
-  loaded = true;
+function readExam(): ExamLock {
+  if (typeof window === "undefined") return EMPTY;
   try {
     const parsed = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<ExamLock>;
-    current = {
+    return {
       on: parsed.on !== false,
       host: cleanHost(typeof parsed.host === "string" ? parsed.host : ""),
       startedAt: typeof parsed.startedAt === "number" && parsed.startedAt > 0 ? parsed.startedAt : 0,
     };
   } catch {
-    current = EMPTY;
+    return EMPTY;
   }
+}
+
+function ensure() {
+  if (loaded || typeof window === "undefined") return;
+  loaded = true;
+  current = readExam();
+}
+
+/** Re-read exam lock from storage and tell the desk. */
+export function reloadExam(): void {
+  if (typeof window === "undefined") return;
+  loaded = true;
+  current = readExam();
+  emit();
 }
 
 function save(next: ExamLock) {

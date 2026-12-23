@@ -30,6 +30,7 @@ import {
   techniqueFields,
   type CardOverride,
 } from "@/lib/card-edits";
+import { DESK_BACKUP_EVENT } from "@/lib/desk-backup";
 
 const STORE = "kerberos-sat-done-v1";
 const UNSURE_STORE = "kerberos-sat-unsure-v1";
@@ -84,6 +85,15 @@ export function SatelliteDesk() {
     if (!ready) return;
     localStorage.setItem(UNSURE_STORE, JSON.stringify([...unsure]));
   }, [unsure, ready]);
+
+  useEffect(() => {
+    function onRestore() {
+      setDone(loadIds(STORE));
+      setUnsure(loadIds(UNSURE_STORE));
+    }
+    window.addEventListener(DESK_BACKUP_EVENT, onRestore);
+    return () => window.removeEventListener(DESK_BACKUP_EVENT, onRestore);
+  }, []);
 
   const counts = useMemo(() => {
     const map = new Map<string, number>();

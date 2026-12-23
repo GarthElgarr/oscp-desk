@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { JobList } from "@/components/job-list";
 import { launchJob } from "@/lib/live-jobs";
+import { DESK_BACKUP_EVENT } from "@/lib/desk-backup";
+import { SEARCH_INTEREST_KEY, SEARCH_NOTES_KEY } from "@/lib/desk-prefs";
 import { searchsploitPlan } from "@/lib/searchsploit";
 
 const control = "min-h-11 w-full rounded-lg border border-border bg-bg px-3 text-sm text-fg outline-none";
-const INTEREST = "oscp-search-interest-v1";
-const NOTES = "oscp-search-notes-v1";
+const INTEREST = SEARCH_INTEREST_KEY;
+const NOTES = SEARCH_NOTES_KEY;
 
 type Interest = { id: string; note: string };
 
@@ -68,6 +70,15 @@ export function SearchsploitRun({ initialFile = "" }: { initialFile?: string }) 
     setInterest(loadInterest());
     setNotes(localStorage.getItem(NOTES) ?? "");
     setNotesReady(true);
+  }, []);
+
+  useEffect(() => {
+    function onRestore() {
+      setInterest(loadInterest());
+      setNotes(localStorage.getItem(NOTES) ?? "");
+    }
+    window.addEventListener(DESK_BACKUP_EVENT, onRestore);
+    return () => window.removeEventListener(DESK_BACKUP_EVENT, onRestore);
   }, []);
 
   useEffect(() => {

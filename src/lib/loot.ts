@@ -73,7 +73,8 @@ export type LootItem = {
   locked: boolean;
 };
 
-const KEY = "oscp-loot-v1";
+export const LOOT_STORE_KEY = "oscp-loot-v1";
+const KEY = LOOT_STORE_KEY;
 /** Saved loot rows. Bulk import stops here instead of dropping older rows. */
 export const LOOT_LIMIT = 80;
 /** A pasted list longer than this is refused. Rockyou belongs in Hydra. */
@@ -118,15 +119,26 @@ function normalise(value: LootItem & { kind?: unknown }): LootItem {
   };
 }
 
+/** Lenient read. A bad row is dropped so one corrupt item does not wipe the rest. */
+export function parseStoredLoot(value: unknown): LootItem[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(valid).map((row) => normalise(row)).slice(0, LOOT_LIMIT);
+}
+
+function readLoot(): LootItem[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const parsed = JSON.parse(localStorage.getItem(KEY) ?? "[]") as unknown;
+    return parseStoredLoot(parsed);
+  } catch {
+    return [];
+  }
+}
+
 function ensure() {
   if (loaded || typeof window === "undefined") return;
   loaded = true;
-  try {
-    const parsed = JSON.parse(localStorage.getItem(KEY) ?? "[]") as unknown;
-    items = Array.isArray(parsed) ? parsed.filter(valid).map((row) => normalise(row)).slice(0, LOOT_LIMIT) : [];
-  } catch {
-    items = [];
-  }
+  items = readLoot();
 }
 
 function save(next: LootItem[]) {
@@ -371,6 +383,22 @@ export function removeLoot(id: string) {
 export function clearLoot() {
   ensure();
   save([]);
+}
+
+/** Replace every loot row. Used by a desk backup restore. */
+export function replaceLoot(value: unknown): LootItem[] {
+  ensure();
+  const next = parseStoredLoot(value);
+  save(next);
+  return next;
+}
+
+/** Re-read loot from storage and tell open panels. */
+export function reloadLoot(): void {
+  if (typeof window === "undefined") return;
+  loaded = true;
+  items = readLoot();
+  emit();
 }
 
 export function linkLoot(id: string, boxId: string) {

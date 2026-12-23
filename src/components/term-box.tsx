@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointer, type ReactNode } from "react";
+import { DESK_BACKUP_EVENT } from "@/lib/desk-backup";
 
 const KEY = "oscp-term-box-v1";
 
@@ -28,8 +29,15 @@ export function TermBox({ children, className, onResize }: { children: ReactNode
       if (!detail || detail.h < 160) return;
       setBox(detail);
     };
+    function onRestore() {
+      setBox(readBox());
+    }
     window.addEventListener("oscp-term-box", onStore);
-    return () => window.removeEventListener("oscp-term-box", onStore);
+    window.addEventListener(DESK_BACKUP_EVENT, onRestore);
+    return () => {
+      window.removeEventListener("oscp-term-box", onStore);
+      window.removeEventListener(DESK_BACKUP_EVENT, onRestore);
+    };
   }, []);
 
   useEffect(() => {
