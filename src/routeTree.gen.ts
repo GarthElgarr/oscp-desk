@@ -21,6 +21,7 @@ import { Route as ApiImpacketRouteImport } from './routes/api/impacket'
 import { Route as ApiInstallRouteImport } from './routes/api/install'
 import { Route as ApiJobsRouteImport } from './routes/api/jobs'
 import { Route as ApiMailRouteImport } from './routes/api/mail'
+import { Route as ApiNetTrafficRouteImport } from './routes/api/net-traffic'
 import { Route as ApiNmapRouteImport } from './routes/api/nmap'
 import { Route as ApiRunRouteImport } from './routes/api/run'
 import { Route as ApiSearchsploitRouteImport } from './routes/api/searchsploit'
@@ -93,6 +94,11 @@ const ApiMailRoute = ApiMailRouteImport.update({
   path: '/api/mail',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiNetTrafficRoute = ApiNetTrafficRouteImport.update({
+  id: '/api/net-traffic',
+  path: '/api/net-traffic',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiNmapRoute = ApiNmapRouteImport.update({
   id: '/api/nmap',
   path: '/api/nmap',
@@ -162,6 +168,7 @@ export interface FileRoutesByFullPath {
   '/api/install': typeof ApiInstallRoute
   '/api/jobs': typeof ApiJobsRoute
   '/api/mail': typeof ApiMailRoute
+  '/api/net-traffic': typeof ApiNetTrafficRoute
   '/api/nmap': typeof ApiNmapRoute
   '/api/run': typeof ApiRunRoute
   '/api/searchsploit': typeof ApiSearchsploitRoute
@@ -187,6 +194,7 @@ export interface FileRoutesByTo {
   '/api/install': typeof ApiInstallRoute
   '/api/jobs': typeof ApiJobsRoute
   '/api/mail': typeof ApiMailRoute
+  '/api/net-traffic': typeof ApiNetTrafficRoute
   '/api/nmap': typeof ApiNmapRoute
   '/api/run': typeof ApiRunRoute
   '/api/searchsploit': typeof ApiSearchsploitRoute
@@ -213,6 +221,7 @@ export interface FileRoutesById {
   '/api/install': typeof ApiInstallRoute
   '/api/jobs': typeof ApiJobsRoute
   '/api/mail': typeof ApiMailRoute
+  '/api/net-traffic': typeof ApiNetTrafficRoute
   '/api/nmap': typeof ApiNmapRoute
   '/api/run': typeof ApiRunRoute
   '/api/searchsploit': typeof ApiSearchsploitRoute
@@ -240,6 +249,7 @@ export interface FileRouteTypes {
     | '/api/install'
     | '/api/jobs'
     | '/api/mail'
+    | '/api/net-traffic'
     | '/api/nmap'
     | '/api/run'
     | '/api/searchsploit'
@@ -265,6 +275,7 @@ export interface FileRouteTypes {
     | '/api/install'
     | '/api/jobs'
     | '/api/mail'
+    | '/api/net-traffic'
     | '/api/nmap'
     | '/api/run'
     | '/api/searchsploit'
@@ -290,6 +301,7 @@ export interface FileRouteTypes {
     | '/api/install'
     | '/api/jobs'
     | '/api/mail'
+    | '/api/net-traffic'
     | '/api/nmap'
     | '/api/run'
     | '/api/searchsploit'
@@ -316,6 +328,7 @@ export interface RootRouteChildren {
   ApiInstallRoute: typeof ApiInstallRoute
   ApiJobsRoute: typeof ApiJobsRoute
   ApiMailRoute: typeof ApiMailRoute
+  ApiNetTrafficRoute: typeof ApiNetTrafficRoute
   ApiNmapRoute: typeof ApiNmapRoute
   ApiRunRoute: typeof ApiRunRoute
   ApiSearchsploitRoute: typeof ApiSearchsploitRoute
@@ -415,6 +428,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiMailRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/net-traffic': {
+      id: '/api/net-traffic'
+      path: '/api/net-traffic'
+      fullPath: '/api/net-traffic'
+      preLoaderRoute: typeof ApiNetTrafficRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/nmap': {
       id: '/api/nmap'
       path: '/api/nmap'
@@ -508,6 +528,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiInstallRoute: ApiInstallRoute,
   ApiJobsRoute: ApiJobsRoute,
   ApiMailRoute: ApiMailRoute,
+  ApiNetTrafficRoute: ApiNetTrafficRoute,
   ApiNmapRoute: ApiNmapRoute,
   ApiRunRoute: ApiRunRoute,
   ApiSearchsploitRoute: ApiSearchsploitRoute,
