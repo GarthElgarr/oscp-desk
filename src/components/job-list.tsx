@@ -1,7 +1,9 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { OpenPortPills } from "@/components/open-port-pills";
 import { TermBox } from "@/components/term-box";
 import { getJobs, getJobsServer, removeJob, stopJob, subscribeJobs, syncJobs, type LiveJob } from "@/lib/live-jobs";
 import { presentNmapReport } from "@/lib/nmap-report";
+import { parseOpenPorts, type PortJump } from "@/lib/nmap-ports";
 import { renderTerminal } from "@/lib/terminal-feed";
 
 function shownOutput(text: string) {
@@ -20,7 +22,17 @@ function jobState(job: LiveJob): "running" | "done" | "partial" | "failed" {
   return "failed";
 }
 
-export function JobList({ tool, empty, onRead }: { tool?: string; empty?: string; onRead?: (job: LiveJob) => void }) {
+export function JobList({
+  tool,
+  empty,
+  onRead,
+  onJump,
+}: {
+  tool?: string;
+  empty?: string;
+  onRead?: (job: LiveJob) => void;
+  onJump?: (jump: PortJump) => void;
+}) {
   const jobs = useSyncExternalStore(subscribeJobs, getJobs, getJobsServer);
   const [reportError, setReportError] = useState("");
   useEffect(() => {
@@ -79,6 +91,11 @@ export function JobList({ tool, empty, onRead }: { tool?: string; empty?: string
                 </button>
               </div>
             </div>
+            {job.tool === "nmap" && !job.running && parseOpenPorts(job.output).length > 0 ? (
+              <div className="border-b border-border bg-surface px-3 py-2">
+                <OpenPortPills output={job.output} onJump={onJump} />
+              </div>
+            ) : null}
             <TermBox className="bg-black">
               <pre className="min-h-full min-w-full whitespace-pre bg-black p-3 pr-5 font-mono text-xs leading-relaxed text-[#d6f5d6]">
                 {shownOutput(job.output) || (job.running ? "Waiting for output…" : "")}

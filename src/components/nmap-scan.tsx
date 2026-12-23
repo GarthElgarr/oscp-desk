@@ -3,6 +3,7 @@ import { JobList } from "@/components/job-list";
 import { getGlobals, getGlobalsServer, subscribeGlobals } from "@/lib/desk-globals";
 import { getJobs, getJobsServer, launchJob, subscribeJobs } from "@/lib/live-jobs";
 import { nmapEditedCommand, nmapExtra, nmapName, nmapPlan, nmapPorts, nmapTarget, type NmapProfile } from "@/lib/nmap-scan";
+import type { PortJump } from "@/lib/nmap-ports";
 import { useGlobalField } from "@/lib/use-global-field";
 
 const control = "min-h-11 w-full rounded-lg border border-border bg-bg px-3 text-sm text-fg outline-none";
@@ -15,7 +16,7 @@ const PROFILES: { id: NmapProfile; label: string }[] = [
   { id: "custom", label: "Custom flags" },
 ];
 
-export function NmapScan() {
+export function NmapScan({ onJump }: { onJump?: (jump: PortJump) => void }) {
   const globals = useSyncExternalStore(subscribeGlobals, getGlobals, getGlobalsServer);
   const [target, setTarget] = useGlobalField(globals.target);
   const [profile, setProfile] = useState<NmapProfile>("quick");
@@ -180,7 +181,7 @@ export function NmapScan() {
         {profile === "udp" ? <p className="text-sm text-fg">Top 20 is the required UDP pass. It is not a full UDP sweep, and it will not show SNMP or TFTP the way the protocol scanner does. Run both.</p> : null}
         {profile === "deep" ? <p className="text-sm text-fg">-p is only the new ports. Sending every open port through the scripts again repeats the quick scan.</p> : null}
         {profile === "custom" ? <p className="text-sm text-fg">Your flags are added to -Pn, then the output name and the IP. -oA and -iL stay out. Those are the name box and a file this page will not open.</p> : null}
-        <JobList tool="nmap" />
+        <JobList tool="nmap" onJump={onJump} />
       </div>
     </article>
   );

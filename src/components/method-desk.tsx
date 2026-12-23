@@ -22,6 +22,7 @@ import { MatrixRain } from "@/components/matrix-rain";
 import { RainColor } from "@/components/rain-color";
 import { NmapReports } from "@/components/nmap-reports";
 import { JobList } from "@/components/job-list";
+import type { PortJump } from "@/lib/nmap-ports";
 import { getExam, getExamServer, subscribeExam } from "@/lib/exam-lock";
 import { previewPathPrefix } from "@/lib/preview-path-prefix";
 import { clearJobs, clearRunsAndLoot, getJobs, getJobsServer, subscribeJobs, syncJobs } from "@/lib/live-jobs";
@@ -456,7 +457,17 @@ export function MethodDesk() {
     setOpenOnly(false);
     setSection(link.section);
     if (link.tool) setBuilderTab(link.tool);
+    if (link.anchor.startsWith("card-")) setOpenCard(link.anchor.slice(5));
     setJump({ anchor: link.anchor, n: Date.now() });
+  }
+
+  function jumpPort(jump: PortJump) {
+    jumpTo({
+      label: jump.label,
+      section: jump.section,
+      tool: jump.tool as ToolId | undefined,
+      anchor: jump.anchor,
+    });
   }
 
   useEffect(() => {
@@ -922,11 +933,11 @@ export function MethodDesk() {
                 {runsNote ? <p className={"mt-2 text-sm " + (runsBad ? "text-dead" : "text-muted")}>{runsNote}</p> : null}
               </div>
               <div className="px-4 py-4">
-                <JobList empty="Nothing here yet. A finished run stays until you remove that one, or clear the run log. Reset desk also clears runs." />
+                <JobList empty="Nothing here yet. A finished run stays until you remove that one, or clear the run log. Reset desk also clears runs." onJump={jumpPort} />
               </div>
             </article>
           ) : null}
-          {builderTools.length > 0 ? <Builders key={builderTools.join(",")} tools={builderTools} tab={builderTab} onTab={setBuilderTab} /> : null}
+          {builderTools.length > 0 ? <Builders key={builderTools.join(",")} tools={builderTools} tab={builderTab} onTab={setBuilderTab} onJump={jumpPort} /> : null}
           {section === "Nmap" ? (
             <NmapReports
               onOpenCard={(id, next) => {
@@ -935,6 +946,7 @@ export function MethodDesk() {
                 setSection(next);
                 setOpenCard(id);
               }}
+              onJump={jumpPort}
             />
           ) : null}
           {section === "API" ? <JwtCheck /> : null}

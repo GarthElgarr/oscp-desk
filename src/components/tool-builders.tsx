@@ -24,6 +24,7 @@ import { nxcGuard, nxcInputError, nxcTarget, nxcUnknownFlag } from "@/lib/nxc-pl
 import { useGlobalField } from "@/lib/use-global-field";
 import { quoteHydraArg } from "@/lib/hydra-args";
 import { outputBasename, PLAIN_OUTPUT, sessionBasename } from "@/lib/output-name";
+import type { PortJump } from "@/lib/nmap-ports";
 
 export type ToolId = "msfvenom" | "identify" | "hashcat" | "john" | "hydra" | "nxc" | "local" | "udp" | "nmap" | "snmp" | "search" | "tunnel" | "wfuzz" | "impacket" | "ad" | "basic" | "ffuf" | "dirs" | "smb" | "bof" | "sqli" | "adhour" | "client" | "mail";
 
@@ -2004,7 +2005,7 @@ function nxcWhy(proto: string, action: string, auth: string, local: boolean) {
   return `nxc ${proto} talks to that service on the target. ${authBit}${localBit}${actionBit[action] ?? ""}`;
 }
 
-export function Builders({ tools, tab, onTab }: { tools: ToolId[]; tab: ToolId | null; onTab: (id: ToolId) => void }) {
+export function Builders({ tools, tab, onTab, onJump }: { tools: ToolId[]; tab: ToolId | null; onTab: (id: ToolId) => void; onJump?: (jump: PortJump) => void }) {
   const current = tab && tools.includes(tab) ? tab : (tools[0] ?? "msfvenom");
 
   if (tools.length === 0) return null;
@@ -2070,7 +2071,7 @@ export function Builders({ tools, tab, onTab }: { tools: ToolId[]; tab: ToolId |
       ) : null}
       {current === "nmap" ? (
         <div id="builder-nmap" className="scroll-mt-4">
-          <NmapScan />
+          <NmapScan onJump={onJump} />
         </div>
       ) : null}
       {current === "search" ? (
