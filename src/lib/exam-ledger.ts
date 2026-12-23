@@ -248,8 +248,15 @@ export function parseLedger(input: unknown, now = Date.now()): ExamLedger | null
   return locked;
 }
 
-export function examApiBody(result: { ledger: ExamLedger; error?: string }): { status: number; json: ExamLedger | { error: string; ledger: ExamLedger } } {
+/** Manual fallback if the desk cannot move a bad ledger aside. */
+export const LEDGER_RESET_SHELL = "mv data/exam-ledger.json data/exam-ledger.json.bad";
+
+export function examApiBody(result: { ledger: ExamLedger; error?: string; backup?: string }): {
+  status: number;
+  json: ExamLedger | (ExamLedger & { backup: string }) | { error: string; ledger: ExamLedger };
+} {
   if (result.error) return { status: 400, json: { error: result.error, ledger: result.ledger } };
+  if (result.backup) return { status: 200, json: { ...result.ledger, backup: result.backup } };
   return { status: 200, json: result.ledger };
 }
 

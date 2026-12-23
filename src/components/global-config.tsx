@@ -3,7 +3,7 @@ import { getGlobals, getGlobalsServer, setGlobals, subscribeGlobals } from "@/li
 import { noteManualLocalIp, refreshTunnelAddress, useTunnelWatch } from "@/lib/tun0-sync";
 import { fetchExam, postExam, type ExamPost } from "@/lib/exam-client";
 import { getExam, getExamServer, setExam, subscribeExam } from "@/lib/exam-lock";
-import { examAttemptLocked, ipInScope, ledgerPristine, type ExamHost, type ExamLedger } from "@/lib/exam-ledger";
+import { examAttemptLocked, ipInScope, LEDGER_RESET_SHELL, ledgerPristine, type ExamHost, type ExamLedger } from "@/lib/exam-ledger";
 import { blankReport, loadReport, publishReport, sendHostToReport } from "@/lib/report-model";
 import { examClock, formatLeft, passRule } from "@/lib/exam-rules";
 import { previewPathPrefix } from "@/lib/preview-path-prefix";
@@ -243,6 +243,72 @@ function downloadLedger(ledger: ExamLedger) {
   URL.revokeObjectURL(url);
 }
 
+const LEDGER_CORRUPT = "The exam ledger file on disk is not valid. Restore a backup.";
+
+function ledgerNeedsReset(problem: string, ledger: ExamLedger | null, ready: boolean): boolean {
+  if (!ready) return false;
+  if (!ledger) return true;
+  if (problem === LEDGER_CORRUPT) return true;
+  return problem.includes("did not load") || problem.includes("did not answer");
+}
+
+function CopyShell({ command }: { command: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <code className="rounded border border-border bg-raised px-2 py-1 font-mono text-xs text-fg">{command}</code>
+      <button
+        type="button"
+        className={btn}
+        onClick={() => {
+          void navigator.clipboard.writeText(command).then(
+            () => {
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1500);
+            },
+            () => setCopied(false),
+          );
+        }}
+      >
+        {copied ? "Copied" : "Copy"}
+      </button>
+    </div>
+  );
+}
+
+function ResetLedgerControls({
+  ready,
+  confirmReset,
+  onAsk,
+  onConfirm,
+  onCancel,
+}: {
+  ready: boolean;
+  confirmReset: boolean;
+  onAsk: () => void;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2" data-exam-reset>
+      {confirmReset ? (
+        <>
+          <button type="button" disabled={!ready} onClick={onConfirm} className={btn}>
+            Confirm reset
+          </button>
+          <button type="button" onClick={onCancel} className={btn}>
+            Cancel
+          </button>
+        </>
+      ) : (
+        <button type="button" disabled={!ready} onClick={onAsk} className={btn}>
+          Reset ledger
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function GlobalConfig({ onBloodHound }: { onBloodHound?: () => void }) {
   const globals = useSyncExternalStore(subscribeGlobals, getGlobals, getGlobalsServer);
   useTunnelWatch();
@@ -252,6 +318,8 @@ export function GlobalConfig({ onBloodHound }: { onBloodHound?: () => void }) {
   const [problem, setProblem] = useState("");
   const [scopeText, setScopeText] = useState("");
   const [hostText, setHostText] = useState("");
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetNote, setResetNote] = useState("");
   const [now, setNow] = useState(() => Date.now());
   const tracking = Boolean(exam.startedAt) || Boolean(ledger?.hosts.some((host) => host.startedAt));
   useEffect(() => {
@@ -306,6 +374,20 @@ export function GlobalConfig({ onBloodHound }: { onBloodHound?: () => void }) {
     setProblem(result.error ? result.error : "");
     return result;
   }
+
+  async function resetLedger() {
+    setResetNote("");
+    const result = await push({ action: "reset" });
+    setConfirmReset(false);
+    if (result.error || !result.ledger) return;
+    setResetNote(
+      result.backup
+        ? `Fresh exam ledger created. The previous file is data/${result.backup}.`
+        : "Fresh exam ledger created.",
+    );
+  }
+
+  const recoverLedger = ledgerNeedsReset(problem, ledger, ready);
 
   const clock = examClock(exam.startedAt, now);
   const rule = passRule(exam.startedAt || now);
@@ -363,17 +445,66 @@ export function GlobalConfig({ onBloodHound }: { onBloodHound?: () => void }) {
             {problem}
           </p>
         ) : null}
+        {recoverLedger ? (
+          <div className="mb-3 rounded-lg border border-border bg-raised px-3 py-2" data-exam-recover>
+            <p className="text-sm text-fg">
+              Reset ledger moves the current file aside as a .bad backup and writes a fresh empty ledger. If the button cannot reach the desk, run this in the desk folder:
+            </p>
+            <div className="mt-2">
+              <ResetLedgerControls
+                ready={ready}
+                confirmReset={confirmReset}
+                onAsk={() => {
+                  setResetNote("");
+                  setConfirmReset(true);
+                }}
+                onConfirm={() => void resetLedger()}
+                onCancel={() => setConfirmReset(false)}
+              />
+            </div>
+            {confirmReset ? (
+              <p className="mt-2 text-sm text-muted">
+                Confirm reset moves data/exam-ledger.json aside as a .bad backup and creates a fresh ledger. Exam lock, scope, hosts, and Meterpreter history on this desk start over.
+              </p>
+            ) : null}
+            <CopyShell command={LEDGER_RESET_SHELL} />
+          </div>
+        ) : null}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="font-mono text-xs tracking-wide text-primary">EXAM LOCK</p>
-          <button
-            type="button"
-            disabled={!ready || Boolean(ledger && exam.on && examAttemptLocked(ledger))}
-            onClick={() => void push({ action: "patch", on: !(ledger?.on ?? exam.on) })}
-            className={"inline-flex min-h-11 items-center rounded-lg border px-3 text-sm disabled:opacity-40 " + (exam.on ? "border-primary bg-raised text-fg" : "border-border text-muted")}
-          >
-            {!ready ? "Loading" : exam.on ? "Turn off" : "Turn on"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {recoverLedger ? null : (
+              <ResetLedgerControls
+                ready={ready}
+                confirmReset={confirmReset}
+                onAsk={() => {
+                  setResetNote("");
+                  setConfirmReset(true);
+                }}
+                onConfirm={() => void resetLedger()}
+                onCancel={() => setConfirmReset(false)}
+              />
+            )}
+            <button
+              type="button"
+              disabled={!ready || Boolean(ledger && exam.on && examAttemptLocked(ledger))}
+              onClick={() => void push({ action: "patch", on: !(ledger?.on ?? exam.on) })}
+              className={"inline-flex min-h-11 items-center rounded-lg border px-3 text-sm disabled:opacity-40 " + (exam.on ? "border-primary bg-raised text-fg" : "border-border text-muted")}
+            >
+              {!ready ? "Loading" : exam.on ? "Turn off" : "Turn on"}
+            </button>
+          </div>
         </div>
+        {confirmReset && !recoverLedger ? (
+          <p className="mt-2 text-sm text-muted">
+            Confirm reset moves the existing file aside as a .bad backup and creates a fresh ledger. Exam lock, scope, hosts, and Meterpreter history on this desk start over.
+          </p>
+        ) : null}
+        {resetNote ? (
+          <p className="mt-2 text-sm text-fg" role="status">
+            {resetNote}
+          </p>
+        ) : null}
         <p className="mt-2 text-sm text-muted">
           {exam.on
             ? "On for the OSCP exam. No spoofing, no sqlmap, no mass scanner, no Burp Pro, and no chatbot. The AI desk is hidden. Meterpreter and Metasploit modules are one machine, and not for pivoting. A failed attempt still locks. A normal msfvenom shell and multi/handler are allowed on every machine. This desk does not call a model."

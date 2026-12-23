@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { emptyLedger } from "./exam-ledger.ts";
@@ -136,6 +136,75 @@ test("permission errors are distinct from a corrupt ledger", async (t) => {
     const replaced = await updateLedger({ action: "replace", ledger: emptyLedger() }, Date.now(), root);
     assert.equal(replaced.error, LEDGER_PERMISSION);
   });
+});
+
+function badBackups(root: string): string[] {
+  const dir = path.join(root, "data");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).filter((name) => name.startsWith("exam-ledger.json.bad-"));
+}
+
+test("resetting a corrupt exam ledger moves it aside and writes a fresh ledger", async (t) => {
+  const root = tempRoot(t);
+  writeLedger(root, "{not json");
+  const now = Date.parse("2026-12-23T22:00:00.000Z");
+  const reset = await updateLedger({ action: "reset" }, now, root);
+  assert.equal(reset.error, undefined);
+  assert.deepEqual(reset.ledger, emptyLedger());
+  assert.ok(reset.backup);
+  assert.match(reset.backup ?? "", /^exam-ledger\.json\.bad-/);
+  const backups = badBackups(root);
+  assert.equal(backups.length, 1);
+  assert.equal(backups[0], reset.backup);
+  assert.equal(readFileSync(path.join(root, "data", reset.backup ?? ""), "utf8"), "{not json");
+  const found = readLedger(root);
+  assert.equal(found.error, undefined);
+  assert.deepEqual(found.ledger, emptyLedger());
+  assert.equal(statSync(ledgerFile(root)).mode & 0o777, 0o600);
+  const saved = await updateLedger({ action: "host", ip: "10.10.10.5", note: "dc" }, now + 1, root);
+  assert.equal(saved.error, undefined);
+  assert.equal(saved.ledger.hosts[0]?.ip, "10.10.10.5");
+  assert.equal(readLedger(root).ledger.hosts[0]?.note, "dc");
+});
+
+test("resetting a valid exam ledger keeps a backup and starts empty", async (t) => {
+  const root = tempRoot(t);
+  writeLedger(root, VALID);
+  const now = Date.parse("2026-12-23T22:05:00.000Z");
+  const before = readLedger(root);
+  assert.equal(before.error, undefined);
+  assert.deepEqual(before.ledger.scope, ["10.10.10.0/24"]);
+  const reset = await updateLedger({ action: "reset" }, now, root);
+  assert.equal(reset.error, undefined);
+  assert.deepEqual(reset.ledger, emptyLedger());
+  assert.ok(reset.backup);
+  assert.equal(readFileSync(path.join(root, "data", reset.backup ?? ""), "utf8"), VALID);
+  const found = readLedger(root);
+  assert.equal(found.error, undefined);
+  assert.deepEqual(found.ledger, emptyLedger());
+  const saved = await updateLedger({ action: "patch", on: false }, now + 1, root);
+  assert.equal(saved.error, undefined);
+  assert.equal(saved.ledger.on, false);
+  assert.equal(readLedger(root).ledger.on, false);
+});
+
+test("resetting when the exam ledger file does not exist writes a fresh ledger", async (t) => {
+  const root = tempRoot(t);
+  const now = Date.parse("2026-12-23T22:10:00.000Z");
+  assert.equal(existsSync(ledgerFile(root)), false);
+  const reset = await updateLedger({ action: "reset" }, now, root);
+  assert.equal(reset.error, undefined);
+  assert.equal(reset.backup, undefined);
+  assert.deepEqual(reset.ledger, emptyLedger());
+  assert.equal(badBackups(root).length, 0);
+  assert.equal(existsSync(ledgerFile(root)), true);
+  const found = readLedger(root);
+  assert.equal(found.error, undefined);
+  assert.deepEqual(found.ledger, emptyLedger());
+  assert.equal(statSync(ledgerFile(root)).mode & 0o777, 0o600);
+  const saved = await updateLedger({ action: "host", ip: "10.10.10.8", note: "web" }, now + 1, root);
+  assert.equal(saved.error, undefined);
+  assert.equal(readLedger(root).ledger.hosts[0]?.ip, "10.10.10.8");
 });
 
 test("an unreadable data directory is a permission error, not corrupt JSON", async (t) => {
