@@ -12,6 +12,7 @@ import { FFUF_LISTS, ffufPlan, type FfufMode } from "@/lib/ffuf-plan";
 import { getGlobals, getGlobalsServer, subscribeGlobals } from "@/lib/desk-globals";
 import { DESK_BACKUP_EVENT } from "@/lib/desk-backup";
 import { AD_HOUR_KEY } from "@/lib/desk-ticks";
+import { NEW_BOX_EVENT } from "@/lib/new-box";
 import { lootPull } from "@/lib/loot";
 import { SMBCLIENT_PRESETS, smbEnumPlan, type SmbAuth, type SmbClientAction, type SmbMapAction, type SmbTool } from "@/lib/smb-enum-plan";
 import { sqliPlan, type SqliStep } from "@/lib/sqli-plan";
@@ -325,7 +326,11 @@ export function AdHourBuilder() {
     }
     loadHour();
     window.addEventListener(DESK_BACKUP_EVENT, loadHour);
-    return () => window.removeEventListener(DESK_BACKUP_EVENT, loadHour);
+    window.addEventListener(NEW_BOX_EVENT, loadHour);
+    return () => {
+      window.removeEventListener(DESK_BACKUP_EVENT, loadHour);
+      window.removeEventListener(NEW_BOX_EVENT, loadHour);
+    };
   }, []);
   function toggle(key: string) {
     setDone((current) => {

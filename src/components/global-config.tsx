@@ -9,6 +9,8 @@ import { ExamFlagTracker } from "@/components/exam-flag-tracker";
 import { examClock, formatLeft, passRule } from "@/lib/exam-rules";
 import { previewPathPrefix } from "@/lib/preview-path-prefix";
 import { hostOrIp } from "@/lib/scope-target";
+import { backupSavedNote, exportDeskBackup } from "@/lib/desk-backup";
+import { newBoxConfirmNote, newBoxDoneNote, resetNewBox } from "@/lib/new-box";
 
 const control = "min-h-11 w-full rounded-lg border border-border bg-bg px-3 text-sm text-fg outline-none";
 const btn = "inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-fg disabled:opacity-40";
@@ -244,6 +246,99 @@ function downloadLedger(ledger: ExamLedger) {
   URL.revokeObjectURL(url);
 }
 
+function downloadDeskBackup() {
+  const file = exportDeskBackup(new Date());
+  const blob = new Blob([file.json], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = file.filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+  return file;
+}
+
+function NewBoxControls() {
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const [bad, setBad] = useState(false);
+
+  function backupFirst() {
+    const file = downloadDeskBackup();
+    setBad(false);
+    setNote(backupSavedNote(file.included));
+  }
+
+  async function confirmReset() {
+    if (busy) return;
+    setBusy(true);
+    setBad(false);
+    try {
+      const result = await resetNewBox();
+      if (!result.ok) {
+        setBad(true);
+        setNote(result.error);
+        return;
+      }
+      setConfirm(false);
+      setNote(newBoxDoneNote());
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-3" data-new-box>
+      {!confirm ? (
+        <button
+          type="button"
+          onClick={() => {
+            setConfirm(true);
+            setNote("");
+            setBad(false);
+          }}
+          className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-fg"
+        >
+          New box
+        </button>
+      ) : (
+        <div className="rounded-lg border border-border bg-bg px-3 py-3" data-new-box-confirm>
+          <p className="font-mono text-xs tracking-wide text-primary">NEW BOX</p>
+          <p className="mt-2 text-sm text-fg">{newBoxConfirmNote()}</p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button type="button" onClick={backupFirst} className={btn} disabled={busy}>
+              Download backup first
+            </button>
+            <button type="button" onClick={() => void confirmReset()} className={btn} disabled={busy}>
+              {busy ? "Clearing" : "Confirm reset"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setConfirm(false);
+                setNote("");
+                setBad(false);
+              }}
+              className={btn}
+              disabled={busy}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+      {note ? (
+        <p className={"mt-2 text-sm " + (bad ? "text-dead" : "text-muted")} role="status">
+          {note}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
 const LEDGER_CORRUPT = "The exam ledger file on disk is not valid. Restore a backup.";
 
 function ledgerNeedsReset(problem: string, ledger: ExamLedger | null, ready: boolean): boolean {
@@ -440,6 +535,7 @@ export function GlobalConfig({ onBloodHound }: { onBloodHound?: () => void }) {
       <p className="mt-2 text-sm text-muted">
         These fill nmap, UDP, hydra, nxc, impacket, wfuzz, SNMP, WinRM, msfvenom, the tunnel, uploads, and Penelope until you edit that box. Editing a box does not change these. Detect tun0 reads the live tunnel address. A value typed here stays until that address changes. Reverse shells opens the local copy of revshells, with your local IP filled in. BloodHound opens the launcher on Active Directory.
       </p>
+      <NewBoxControls />
       <div className="mt-3 rounded-lg border border-border bg-bg px-3 py-3">
         {problem ? (
           <p data-exam-problem className="mb-2 text-sm text-fg" role="alert">
