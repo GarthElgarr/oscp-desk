@@ -554,6 +554,60 @@ export function saveCustomCard(id: string, input: CustomCardInput): string | nul
   return null;
 }
 
+/**
+ * Insert or update a custom card, keeping `id` when it is a valid custom id.
+ * Used when a colleague's card pack is merged into this desk.
+ */
+export function upsertCustomCard(
+  id: string,
+  input: CustomCardInput,
+): { id: string | null; created: boolean; error: string | null } {
+  ensure();
+  if (isCustomCardId(id) && current.cards.some((card) => card.id === id)) {
+    const result = updateCustomCard(current, id, input);
+    if (result.error) return { id: null, created: false, error: result.error };
+    if (result.doc !== current) commit(result.doc);
+    return { id, created: false, error: null };
+  }
+  const nextId = isCustomCardId(id) && !current.cards.some((card) => card.id === id) ? id : uniqueCardId(current);
+  const result = addCustomCard(current, input, nextId);
+  if (result.error) return { id: null, created: false, error: result.error };
+  commit(result.doc);
+  return { id: nextId, created: true, error: null };
+}
+
+/** Merge extra checks onto a card. Matching ids are updated; new checks are added. */
+export function mergeInCardChecks(
+  parentId: string,
+  incoming: { id?: string; title: string; cmd: string; notes: string }[],
+): { added: number; updated: number; error: string | null } {
+  ensure();
+  if (!isCheckParentId(parentId)) return { added: 0, updated: 0, error: "That check cannot be saved." };
+  let added = 0;
+  let updated = 0;
+  let doc = current;
+  for (const item of incoming) {
+    const input = { title: item.title, cmd: item.cmd, notes: item.notes };
+    if (item.id && isInCardCheckId(item.id) && (doc.checks[parentId] ?? []).some((check) => check.id === item.id)) {
+      const result = updateInCardCheck(doc, parentId, item.id, input);
+      if (result.error) return { added, updated, error: result.error };
+      doc = result.doc;
+      updated += 1;
+      continue;
+    }
+    const id =
+      item.id && isInCardCheckId(item.id) && !(doc.checks[parentId] ?? []).some((check) => check.id === item.id)
+        ? item.id
+        : uniqueCheckId(doc, parentId);
+    const result = addInCardCheck(doc, parentId, input, id);
+    if (result.error) return { added, updated, error: result.error };
+    doc = result.doc;
+    added += 1;
+  }
+  if (doc !== current) commit(doc);
+  return { added, updated, error: null };
+}
+
 export function deleteCustomCard(id: string) {
   ensure();
   const next = removeCustomCard(current, id);

@@ -126,11 +126,20 @@ export function CustomCardForm({
 export function AddCustomCardPanel({
   section,
   onCreated,
+  open: openProp,
+  onOpenChange,
 }: {
   section: string;
   onCreated: (id: string, cardSection: string) => void;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [uncontrolled, setUncontrolled] = useState(false);
+  const open = openProp ?? uncontrolled;
+  function setOpen(next: boolean) {
+    if (openProp === undefined) setUncontrolled(next);
+    onOpenChange?.(next);
+  }
   const defaultSection = isCustomCardSection(section) ? section : "Exam";
   const showSection = section === "All" || !isCustomCardSection(section);
 

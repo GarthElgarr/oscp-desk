@@ -27,6 +27,20 @@ import {
   subscribeCustomCards,
 } from "./custom-cards.ts";
 import {
+  CARD_LAYOUT_KEY,
+  getCardLayout,
+  hideCard,
+  installBuiltinCards,
+  moveSidebarSection,
+  reloadCardLayout,
+} from "./card-layout.ts";
+
+installBuiltinCards([
+  { id: "exam-order", section: "Exam", title: "Order of work" },
+  { id: "exam-set", section: "Exam", title: "A set, not one host" },
+  { id: "lin-kernel", section: "Linux", title: "Kernel" },
+]);
+import {
   DESK_BACKUP_APP,
   DESK_BACKUP_EVENT,
   DESK_BACKUP_SCHEMA,
@@ -95,6 +109,7 @@ function resetLive() {
   dispatched.length = 0;
   reloadCardEdits();
   reloadCustomCards();
+  reloadCardLayout();
   reloadCommandEdits();
   reloadNotes();
   reloadLoot();
@@ -189,6 +204,7 @@ test("a v2 backup round-trips every desk section and refreshes live stores", () 
     "ticks",
     "preferences",
   ]);
+  assert.equal(file.backup.cardLayout?.version, 1);
   assert.match(file.json, /nmap -Pn -p- <ip>/);
   assert.match(file.json, /Writable service binary/);
   assert.match(file.json, /192\.0\.2\.10/);
@@ -233,6 +249,7 @@ test("a v2 backup round-trips every desk section and refreshes live stores", () 
   assert.deepEqual(restored.restored, [
     "cardEdits",
     "customCards",
+    "cardLayout",
     "commandEdits",
     "notes",
     "loot",
@@ -459,6 +476,44 @@ test("malformed JSON and a file that is not a desk backup are rejected", () => {
   assert.equal(localStorage.getItem(CARD_EDITS_KEY), cards);
 });
 
+test("a v2 backup round-trips hidden cards and sidebar order, and a v1 file leaves layout alone", () => {
+  resetLive();
+  seedDesk();
+  hideCard("exam-order");
+  moveSidebarSection("Linux", -1);
+  const file = exportDeskBackup(when);
+  assert.equal(file.included.includes("cardLayout"), true);
+  assert.equal(file.backup.cardLayout?.hidden.includes("exam-order"), true);
+  hideCard("exam-set");
+  const restored = importDeskBackup(file.json);
+  assert.equal(restored.ok, true);
+  if (!restored.ok) return;
+  assert.equal(restored.restored.includes("cardLayout"), true);
+  assert.deepEqual(getCardLayout().hidden, ["exam-order"]);
+  const layout = localStorage.getItem(CARD_LAYOUT_KEY);
+  const notes = localStorage.getItem(NOTES_STORE_KEY);
+  const legacy = JSON.stringify({
+    kind: "oscp-desk-card-backup",
+    format: 1,
+    savedAt: when.toISOString(),
+    cards: { [method]: { title: "Legacy order" } },
+  });
+  const legacyRestored = importDeskBackup(legacy);
+  assert.equal(legacyRestored.ok, true);
+  assert.equal(localStorage.getItem(CARD_LAYOUT_KEY), layout);
+  assert.equal(localStorage.getItem(NOTES_STORE_KEY), notes);
+  const v2NoLayout = JSON.stringify({
+    schemaVersion: 2,
+    app: DESK_BACKUP_APP,
+    exportedAt: when.toISOString(),
+    cardEdits: { [method]: { title: "Still v2" } },
+  });
+  const v2Restored = importDeskBackup(v2NoLayout);
+  assert.equal(v2Restored.ok, true);
+  assert.equal(getCardEdits()[method]?.title, "Still v2");
+  assert.equal(localStorage.getItem(CARD_LAYOUT_KEY), layout);
+});
+
 test("reset all edits leaves notes, loot, the report, custom cards, and ticks", () => {
   resetLive();
   seedDesk();
@@ -475,5 +530,5 @@ test("reset all edits leaves notes, loot, the report, custom cards, and ticks", 
   assert.equal(localStorage.getItem(REPORT_STORE_KEY), report);
   assert.equal(localStorage.getItem(CUSTOM_CARDS_KEY), custom);
   assert.equal(localStorage.getItem(METHOD_DONE_KEY), ticks);
-  assert.match(resetAllNote(), /Notes, loot, the report, custom cards, and ticks were left unchanged/);
+  assert.match(resetAllNote(), /Notes, loot, the report, custom cards, card layout, and ticks were left unchanged/);
 });
