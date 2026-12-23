@@ -6,7 +6,8 @@ export type BoxNote = {
   boxIp: string;
 };
 
-const KEY = "oscp-box-notes-v1";
+export const NOTES_STORE_KEY = "oscp-box-notes-v1";
+const KEY = NOTES_STORE_KEY;
 const EMPTY: BoxNote[] = [];
 let notes: BoxNote[] = EMPTY;
 let loaded = false;
@@ -48,15 +49,20 @@ export function migrateNotes(value: unknown): BoxNote[] {
   return notes;
 }
 
+function readNotes(): BoxNote[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const parsed = JSON.parse(localStorage.getItem(KEY) ?? "[]") as unknown;
+    return migrateNotes(parsed);
+  } catch {
+    return [];
+  }
+}
+
 function ensure() {
   if (loaded || typeof window === "undefined") return;
   loaded = true;
-  try {
-    const parsed = JSON.parse(localStorage.getItem(KEY) ?? "[]") as unknown;
-    notes = migrateNotes(parsed);
-  } catch {
-    notes = [];
-  }
+  notes = readNotes();
 }
 
 function save(next: BoxNote[]) {
@@ -110,4 +116,20 @@ export function removeNote(id: string) {
 
 export function clearNotes() {
   save([]);
+}
+
+/** Replace every box note. Used by a desk backup restore. */
+export function replaceNotes(value: unknown): BoxNote[] {
+  ensure();
+  const next = migrateNotes(value);
+  save(next);
+  return next;
+}
+
+/** Re-read notes from storage and tell open panels. */
+export function reloadNotes(): void {
+  if (typeof window === "undefined") return;
+  loaded = true;
+  notes = readNotes();
+  emit();
 }

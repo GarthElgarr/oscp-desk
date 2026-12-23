@@ -4,7 +4,8 @@ export type DeskGlobals = {
   target: string;
 };
 
-const KEY = "oscp-desk-globals-v1";
+export const DESK_GLOBALS_KEY = "oscp-desk-globals-v1";
+const KEY = DESK_GLOBALS_KEY;
 const EMPTY: DeskGlobals = { localIp: "", iface: "", target: "" };
 
 let current: DeskGlobals = EMPTY;
@@ -19,19 +20,32 @@ function emit() {
   for (const listener of listeners) listener();
 }
 
-function ensure() {
-  if (loaded || typeof window === "undefined") return;
-  loaded = true;
+function readGlobals(): DeskGlobals {
+  if (typeof window === "undefined") return EMPTY;
   try {
     const parsed = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<DeskGlobals>;
-    current = {
+    return {
       localIp: clean(typeof parsed.localIp === "string" ? parsed.localIp : ""),
       iface: clean(typeof parsed.iface === "string" ? parsed.iface : ""),
       target: clean(typeof parsed.target === "string" ? parsed.target : ""),
     };
   } catch {
-    current = EMPTY;
+    return EMPTY;
   }
+}
+
+function ensure() {
+  if (loaded || typeof window === "undefined") return;
+  loaded = true;
+  current = readGlobals();
+}
+
+/** Re-read desk globals from storage and tell open builders. */
+export function reloadGlobals(): void {
+  if (typeof window === "undefined") return;
+  loaded = true;
+  current = readGlobals();
+  emit();
 }
 
 export function subscribeGlobals(listener: () => void) {

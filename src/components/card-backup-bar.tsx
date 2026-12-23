@@ -1,12 +1,13 @@
 import { useState } from "react";
+import { resetAllEdits } from "@/lib/card-edits";
 import {
   backupRestoredNote,
   backupSavedNote,
-  exportCardBackup,
-  importCardBackup,
-  resetAllEdits,
+  exportDeskBackup,
+  importDeskBackup,
   resetAllNote,
-} from "@/lib/card-edits";
+  resetConfirmNote,
+} from "@/lib/desk-backup";
 
 const button = "inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted";
 
@@ -22,25 +23,25 @@ function download(filename: string, json: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-/** Home-page controls for card edits, exam-report steps, and builder and tunnel commands. */
+/** Home-page controls for a full desk backup, restore, and a scoped edit reset. */
 export function CardBackupBar() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [note, setNote] = useState("");
   const [bad, setBad] = useState(false);
 
   function backup() {
-    const file = exportCardBackup(new Date());
+    const file = exportDeskBackup(new Date());
     download(file.filename, file.json);
     setConfirmReset(false);
     setBad(false);
-    setNote(backupSavedNote(file.includesReport, file.includesCommands));
+    setNote(backupSavedNote(file.included));
   }
 
   function restore(file: File) {
     void file
       .text()
       .then((text) => {
-        const result = importCardBackup(text);
+        const result = importDeskBackup(text);
         setConfirmReset(false);
         if (!result.ok) {
           setBad(true);
@@ -48,7 +49,7 @@ export function CardBackupBar() {
           return;
         }
         setBad(false);
-        setNote(backupRestoredNote(result.restoredReport, result.restoredCommands));
+        setNote(backupRestoredNote(result));
       })
       .catch(() => {
         setBad(true);
@@ -59,7 +60,8 @@ export function CardBackupBar() {
   function resetAll() {
     if (!confirmReset) {
       setConfirmReset(true);
-      setNote("");
+      setNote(resetConfirmNote());
+      setBad(false);
       return;
     }
     resetAllEdits();
@@ -71,7 +73,7 @@ export function CardBackupBar() {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <button type="button" onClick={backup} className={button}>
-        Backup edits
+        Backup desk
       </button>
       <label className={button + " cursor-pointer"}>
         Restore backup
@@ -90,7 +92,14 @@ export function CardBackupBar() {
         {confirmReset ? "Confirm reset all" : "Reset all edits"}
       </button>
       {confirmReset ? (
-        <button type="button" onClick={() => setConfirmReset(false)} className={button}>
+        <button
+          type="button"
+          onClick={() => {
+            setConfirmReset(false);
+            setNote("");
+          }}
+          className={button}
+        >
           Cancel
         </button>
       ) : null}

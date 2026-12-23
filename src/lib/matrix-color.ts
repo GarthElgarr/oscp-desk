@@ -41,6 +41,14 @@ export function setMatrixColor(value: string) {
   for (const listener of listeners) listener();
 }
 
+/** Re-read the rain colour from storage and tell the rain canvas. */
+export function reloadMatrixColor(): void {
+  if (typeof window === "undefined") return;
+  loaded = true;
+  current = hexOk(localStorage.getItem(MATRIX_COLOR_KEY) ?? "");
+  for (const listener of listeners) listener();
+}
+
 export function rainPalette(hex: string): { fade: string; head: string; body: string; page: string } {
   const rgb = parseHex(hex) ?? parseHex(DESK_RAIN)!;
   const head = mix(rgb, { r: 255, g: 255, b: 255 }, 0.72);
