@@ -243,7 +243,7 @@ function downloadLedger(ledger: ExamLedger) {
   URL.revokeObjectURL(url);
 }
 
-export function GlobalConfig() {
+export function GlobalConfig({ onBloodHound }: { onBloodHound?: () => void }) {
   const globals = useSyncExternalStore(subscribeGlobals, getGlobals, getGlobalsServer);
   useTunnelWatch();
   const exam = useSyncExternalStore(subscribeExam, getExam, getExamServer);
@@ -341,14 +341,21 @@ export function GlobalConfig() {
           <span className="font-mono text-xs tracking-wide text-muted">TARGET IP</span>
           <input className={control} value={globals.target} onChange={(event) => setGlobals({ target: event.target.value })} placeholder="10.10.10.10" inputMode="decimal" spellCheck={false} />
         </label>
-        <div className="flex items-end">
-          <a href={revshellHref(globals.localIp)} className="inline-flex min-h-11 w-full items-center justify-center rounded-lg border border-primary bg-raised px-3 text-sm text-fg">
+        <div className="flex items-end gap-2">
+          <a href={revshellHref(globals.localIp)} className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-lg border border-primary bg-raised px-3 text-sm text-fg">
             Reverse shells
           </a>
+          <button
+            type="button"
+            onClick={() => onBloodHound?.()}
+            className="inline-flex min-h-11 min-w-0 flex-1 items-center justify-center rounded-lg border border-primary bg-raised px-3 text-sm text-fg"
+          >
+            BloodHound
+          </button>
         </div>
       </div>
       <p className="mt-2 text-sm text-muted">
-        These fill nmap, UDP, hydra, nxc, impacket, wfuzz, SNMP, WinRM, msfvenom, the tunnel, uploads, and Penelope until you edit that box. Editing a box does not change these. Detect tun0 reads the live tunnel address. A value typed here stays until that address changes. Reverse shells opens the local copy of revshells, with your local IP filled in.
+        These fill nmap, UDP, hydra, nxc, impacket, wfuzz, SNMP, WinRM, msfvenom, the tunnel, uploads, and Penelope until you edit that box. Editing a box does not change these. Detect tun0 reads the live tunnel address. A value typed here stays until that address changes. Reverse shells opens the local copy of revshells, with your local IP filled in. BloodHound opens the launcher on Active Directory.
       </p>
       <div className="mt-3 rounded-lg border border-border bg-bg px-3 py-3">
         {problem ? (
