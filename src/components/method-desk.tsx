@@ -20,6 +20,7 @@ import { GlobalConfig } from "@/components/global-config";
 import { CoverImage } from "@/components/cover-image";
 import { MatrixRain } from "@/components/matrix-rain";
 import { RainColor } from "@/components/rain-color";
+import { NetTrafficMonitor } from "@/components/net-traffic";
 import { NmapReports } from "@/components/nmap-reports";
 import { JobList } from "@/components/job-list";
 import type { PortJump } from "@/lib/nmap-ports";
@@ -629,13 +630,16 @@ export function MethodDesk() {
       <header className="border-b border-border">
         <div className="mx-auto flex max-w-6xl flex-col gap-4 bg-bg px-4 py-5 sm:px-6">
           <CoverImage />
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="min-w-0">
-              <p className="font-mono text-xs tracking-widest text-primary">FIELD NOTES</p>
-              <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Kerberos Security Desk</h1>
-              <p className="mt-1 max-w-2xl text-sm text-muted">
-                Each check is a description, then an example of a result that means pursue, and an example that means stop and move on. Click a title to open that card, and click it again to close it. Mark ticks it done. Unsure means you think it is done and you will check it later. Reset desk clears both ticks and the runs. Notes, loot, and the report stay until you delete those yourself.
-              </p>
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
+                <p className="font-mono text-xs tracking-widest text-primary">FIELD NOTES</p>
+                <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Kerberos Security Desk</h1>
+                <p className="mt-1 max-w-2xl text-sm text-muted">
+                  Each check is a description, then an example of a result that means pursue, and an example that means stop and move on. Click a title to open that card, and click it again to close it. Mark ticks it done. Unsure means you think it is done and you will check it later. Reset desk clears both ticks and the runs. Notes, loot, and the report stay until you delete those yourself.
+                </p>
+              </div>
+              <NetTrafficMonitor />
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <p className="font-mono text-sm text-muted">
