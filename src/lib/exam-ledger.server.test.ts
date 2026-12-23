@@ -77,6 +77,18 @@ test("a legacy exam ledger moves into data and stays there", (t) => {
   assert.equal(readFileSync(legacyLedgerFile(both), "utf8"), MOVED);
 });
 
+test("the exam ledger turns off and back on", async (t) => {
+  const root = tempRoot(t);
+  const off = await updateLedger({ action: "patch", on: false }, Date.now(), root);
+  assert.equal(off.error, undefined);
+  assert.equal(off.ledger.on, false);
+  assert.equal(readLedger(root).ledger.on, false);
+  const on = await updateLedger({ action: "patch", on: true }, Date.now(), root);
+  assert.equal(on.error, undefined);
+  assert.equal(on.ledger.on, true);
+  assert.equal(readLedger(root).ledger.on, true);
+});
+
 test("a missing exam ledger is an empty ledger", async (t) => {
   const root = tempRoot(t);
   const found = readLedger(root);

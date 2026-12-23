@@ -1,19 +1,222 @@
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
+import { ChevronDown, Copy } from "lucide-react";
 import { CommandBlock } from "@/components/command-block";
-import { ShellTerm } from "@/components/shell-term";
 import { getGlobals, getGlobalsServer, subscribeGlobals } from "@/lib/desk-globals";
-import { getJobs, getJobsServer, launchJob, stopJob, subscribeJobs, syncJobs } from "@/lib/live-jobs";
-import { deskFetch } from "@/lib/desk-fetch";
-import { penelopeBeats, penelopeInShell, penelopeLine, penelopePlan, type PenelopeBeat } from "@/lib/penelope-plan";
+import { penelopePlan } from "@/lib/penelope-plan";
 import { useGlobalField } from "@/lib/use-global-field";
 
 const control = "min-h-11 w-full rounded-lg border border-border bg-bg px-3 text-sm text-fg outline-none";
 
-const WAIT = {
-  detached: /Session detached/,
-  attached: /Interacting with session/,
-  transfer: /Uploaded|Downloaded|\[!\]/,
+type SheetRow = {
+  id: string;
+  command: string;
+  note: string;
 };
+
+const HELP_GROUPS: { heading: string; rows: SheetRow[] }[] = [
+  {
+    heading: "START ON KALI",
+    rows: [
+      {
+        id: "listen",
+        command: "penelope -O -p 443",
+        note: "Listen on every interface, port 443. -O is OSCP-safe mode: no Meterpreter module and no automatic privilege-escalation module. The command box above builds this line from the port and interface.",
+      },
+      {
+        id: "python",
+        command: "python3 ~/tools/penelope/penelope.py -O -p 443",
+        note: "Same listener when the penelope command is not on PATH.",
+      },
+      {
+        id: "two-ports",
+        command: "penelope -O -p 443,80",
+        note: "Two listeners in one process. The payload LPORT has to be one of these ports.",
+      },
+      {
+        id: "tun0",
+        command: "penelope -O -i tun0 -p 443",
+        note: "Listen only on the VPN interface. The payload LHOST is still the tun0 address.",
+      },
+      {
+        id: "bind",
+        command: "penelope -O -c 10.10.10.10 -p 4444",
+        note: "Connect out to a bind shell that is already listening on the target. This is the opposite direction from a reverse shell.",
+      },
+      {
+        id: "payloads-flag",
+        command: "penelope -O -a -p 443",
+        note: "-a prints sample reverse-shell payloads as the listener starts. payloads in the menu does the same later.",
+      },
+    ],
+  },
+  {
+    heading: "KEYS",
+    rows: [
+      {
+        id: "f12",
+        command: "F12",
+        note: "Leave a PTY shell and open the Main Menu. The session banner prints the key this shell uses.",
+      },
+      {
+        id: "ctrl-c",
+        command: "Ctrl+C",
+        note: "Leave a raw shell and open the menu. In the menu this does not kill Penelope.",
+      },
+      {
+        id: "ctrl-d",
+        command: "Ctrl+D",
+        note: "Leave a readline shell, or exit the menu.",
+      },
+    ],
+  },
+  {
+    heading: "INSIDE THE MENU",
+    rows: [
+      {
+        id: "sessions",
+        command: "sessions",
+        note: "Each caught host and its session number. i 1 is the short form of interact 1.",
+      },
+      {
+        id: "interact",
+        command: "interact 1",
+        note: "Go back into session 1. use 1 selects it without attaching.",
+      },
+      {
+        id: "upgrade",
+        command: "upgrade",
+        note: "Retry the PTY upgrade if the automatic one failed. Linux target.",
+      },
+      {
+        id: "spawn",
+        command: "spawn",
+        note: "Open another shell from the selected host. Linux target.",
+      },
+      {
+        id: "payloads",
+        command: "payloads",
+        note: "Print a callback aimed at a listener that is already open. It asks which listener, then Linux or Windows.",
+      },
+      {
+        id: "listeners",
+        command: "listeners",
+        note: "Add, stop, or list listeners without quitting Penelope.",
+      },
+      {
+        id: "portfwd",
+        command: "portfwd",
+        note: "Forward one local port through this session. A whole subnet still belongs on the Tunneling tab.",
+      },
+      {
+        id: "kill",
+        command: "kill 1",
+        note: "Drop session 1. The listener stays up.",
+      },
+      {
+        id: "help",
+        command: "help upload",
+        note: "Full usage for one menu command. help alone lists the menu.",
+      },
+    ],
+  },
+  {
+    heading: "UPLOAD AND DOWNLOAD",
+    rows: [
+      {
+        id: "upload",
+        command: "upload /home/kali/linpeas.sh",
+        note: "Copy a Kali file onto the target, into the directory Penelope last saw. F12 first. Typed in the target shell, bash says upload: command not found.",
+      },
+      {
+        id: "upload-url",
+        command: "upload https://example.com/tool.sh",
+        note: "Penelope fetches the URL on Kali, then pushes the file. Use this when the target has no internet.",
+      },
+      {
+        id: "download",
+        command: "download /root/proof.txt",
+        note: "Copy a target file back to Kali, into this session's folder. Folders and globs work: download /etc/cron*",
+      },
+      {
+        id: "lcd",
+        command: "lcd /home/kali/exam/loot",
+        note: "Change where downloads land on Kali.",
+      },
+      {
+        id: "cd",
+        command: "cd /tmp",
+        note: "Change the target directory used for the next upload.",
+      },
+    ],
+  },
+];
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      aria-label={copied ? `Copied ${label}` : `Copy ${label}`}
+      onClick={() => {
+        void navigator.clipboard.writeText(text).then(
+          () => {
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 1200);
+          },
+          () => setCopied(false),
+        );
+      }}
+      className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg px-2 text-xs text-muted hover:text-fg"
+    >
+      <Copy className="size-3.5" aria-hidden="true" />
+      {copied ? "Copied" : "Copy"}
+    </button>
+  );
+}
+
+function PenelopeHelp() {
+  const [open, setOpen] = useState(true);
+  return (
+    <div className="border-t border-border">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        aria-controls="penelope-help"
+        className="flex w-full items-start gap-3 px-4 py-3 text-left"
+      >
+        <ChevronDown className={"mt-0.5 size-4 shrink-0 text-muted " + (open ? "rotate-180" : "")} aria-hidden="true" />
+        <span className="min-w-0">
+          <span className="block font-mono text-xs text-primary">Penelope cheat sheet</span>
+          <span className="mt-1 block text-sm text-muted">
+            Start lines are typed on Kali. Menu lines are typed after F12, Ctrl+C, or Ctrl+D, depending on the shell.
+          </span>
+        </span>
+      </button>
+      {open ? (
+        <div id="penelope-help" className="flex flex-col gap-4 px-4 pb-4">
+          <p className="rounded-lg border border-border bg-bg px-3 py-2 font-mono text-xs leading-relaxed text-fg">
+            Run Penelope in your own terminal. F12 leaves a PTY shell. upload and download are menu commands, not programs on the target.
+          </p>
+          {HELP_GROUPS.map((group) => (
+            <div key={group.heading} className="flex flex-col gap-2">
+              <p className="font-mono text-xs tracking-wide text-muted">{group.heading}</p>
+              {group.rows.map((row) => (
+                <div key={row.id} className="rounded-lg border border-border bg-bg px-3 py-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <pre className="min-w-0 whitespace-pre-wrap break-all font-mono text-xs leading-relaxed text-primary">{row.command}</pre>
+                    <CopyButton text={row.command} label={row.command} />
+                  </div>
+                  <p className="mt-1 text-sm text-muted">{row.note}</p>
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 export function PenelopeCard() {
   const globals = useSyncExternalStore(subscribeGlobals, getGlobals, getGlobalsServer);
@@ -21,172 +224,8 @@ export function PenelopeCard() {
   const [port, setPort] = useState("443");
   const [iface, setIface] = useGlobalField(globals.iface, "0.0.0.0");
   const [host, setHost] = useGlobalField(globals.target);
-  const [session, setSession] = useState("1");
-  const [local, setLocal] = useState("/home/kali/linpeas.sh");
-  const [remote, setRemote] = useState("/tmp/linpeas.sh");
-  const [copied, setCopied] = useState("");
-  const [sendError, setSendError] = useState("");
-  const [killNote, setKillNote] = useState("");
-  const [busy, setBusy] = useState("");
-  const jobs = useSyncExternalStore(subscribeJobs, getJobs, getJobsServer);
-  const running = jobs.find((job) => job.tool === "penelope" && job.running);
-  const shown = running ?? jobs.find((job) => job.tool === "penelope");
-  const seenSession = Boolean(shown && shown.output.includes("Interacting with session"));
   const plan = useMemo(() => penelopePlan({ mode, port, iface, host }), [mode, port, iface, host]);
   const ready = !("error" in plan);
-  const chain = useRef(Promise.resolve());
-  const hold = useRef(false);
-  const pending = useRef("");
-  const keyTimer = useRef(0);
-  const runningId = useRef("");
-  runningId.current = running?.id ?? "";
-
-  async function copy(id: string, text: string) {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(id);
-      window.setTimeout(() => setCopied(""), 1200);
-    } catch {
-      setCopied("");
-    }
-  }
-
-  async function killListener() {
-    setKillNote("");
-    if (running) void stopJob(running.id);
-    const response = await deskFetch("/api/penelope", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ kill: true, port }),
-    });
-    setKillNote(await response.text());
-    await syncJobs();
-  }
-
-  async function start() {
-    if (!ready) return;
-    await launchJob("/api/penelope", { mode, port, iface, host }, { tool: "penelope", title: plan.command, command: plan.command });
-  }
-
-  function enqueue(text: string): Promise<boolean> {
-    const run = chain.current.then(() => deliver(text));
-    chain.current = run.then(
-      () => undefined,
-      () => undefined,
-    );
-    return run;
-  }
-
-  async function deliver(text: string): Promise<boolean> {
-    const id = runningId.current;
-    if (!id) return false;
-    for (let i = 0; i < text.length; i += 4000) {
-      const response = await deskFetch("/api/jobs", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ write: id, text: text.slice(i, i + 4000), silent: true }),
-      });
-      if (!response.ok) {
-        setSendError("That command did not reach Penelope. If the run has ended, start it again.");
-        return false;
-      }
-    }
-    await syncJobs();
-    return true;
-  }
-
-  function dropKeys() {
-    window.clearTimeout(keyTimer.current);
-    keyTimer.current = 0;
-    pending.current = "";
-  }
-
-  function outputNow(): string {
-    return getJobs().find((job) => job.id === runningId.current)?.output ?? "";
-  }
-
-  function tally(text: string, what: keyof typeof WAIT): number {
-    const esc = String.fromCharCode(27);
-    const clean = text.replace(new RegExp(`${esc}\\[[0-9;?]*[ -/]*[@-~]`, "g"), "");
-    return [...clean.matchAll(new RegExp(WAIT[what].source, "g"))].length;
-  }
-
-  async function waitForMore(what: keyof typeof WAIT, already: number, timeoutMs: number): Promise<boolean> {
-    const start = Date.now();
-    while (Date.now() - start < timeoutMs) {
-      await syncJobs();
-      const job = getJobs().find((item) => item.id === runningId.current);
-      if (!job?.running) return false;
-      if (tally(job.output, what) > already) return true;
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    }
-    return false;
-  }
-
-  async function runBeats(beats: PenelopeBeat[], busyText: string) {
-    if (hold.current) return;
-    hold.current = true;
-    setSendError("");
-    setBusy(busyText);
-    dropKeys();
-    await chain.current;
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    let before = outputNow();
-    try {
-      for (const beat of beats) {
-        if (beat.kind === "only" || beat.kind === "line") {
-          await syncJobs();
-          before = outputNow();
-          const wrote = await write(beat.kind === "only" ? beat.data : beat.text);
-          if (!wrote) return;
-          await new Promise((resolve) => setTimeout(resolve, beat.kind === "only" ? 250 : 80));
-        } else {
-          const ok = await waitForMore(beat.what, tally(before, beat.what), beat.ms);
-          if (!ok && beat.stop) {
-            setSendError("Penelope did not leave the shell, so the command was not sent. Press Menu, then try again.");
-            return;
-          }
-          if (!ok && beat.what === "transfer") setSendError("The file did not report back. Press Shell if the prompt is still Penelope.");
-          if (!ok && beat.what === "attached") setSendError("The menu command finished, but the shell did not come back. Press Shell.");
-        }
-      }
-    } finally {
-      hold.current = false;
-      setBusy("");
-    }
-  }
-
-  function onKeys(text: string) {
-    if (hold.current || !runningId.current) return;
-    pending.current += text;
-    if (keyTimer.current) return;
-    keyTimer.current = window.setTimeout(() => {
-      keyTimer.current = 0;
-      const next = pending.current;
-      pending.current = "";
-      if (next) void enqueue(next);
-    }, 30);
-  }
-
-  async function write(text: string) {
-    return enqueue(text);
-  }
-
-  async function press(action: string) {
-    if (!running || !seenSession || hold.current) return;
-    const beats = penelopeBeats(action, penelopeInShell(outputNow()), session, local, remote);
-    if ("error" in beats || beats.length === 0) return;
-    const transfer = action === "upload" || action === "download";
-    await runBeats(beats, transfer ? "The file is moving. Typing is paused until the shell comes back." : "");
-  }
-
-  async function pickSession(n: number) {
-    setSession(String(n));
-    if (!running || !seenSession || hold.current) return;
-    const beats = penelopeBeats("interact", penelopeInShell(outputNow()), String(n), local, remote, true);
-    if ("error" in beats || beats.length === 0) return;
-    await runBeats(beats, "");
-  }
 
   return (
     <article id="panel-penelope" className="min-w-0 scroll-mt-4 overflow-hidden rounded-lg border border-primary bg-surface">
@@ -194,7 +233,7 @@ export function PenelopeCard() {
         <p className="font-mono text-xs text-primary">Listener</p>
         <h2 className="text-lg font-semibold">Penelope</h2>
         <p className="mt-1 text-sm text-muted">
-          Click the terminal and type. It is the Penelope shell. The bar switches session, uploads, and downloads. Menu leaves the shell. Shell goes back in.
+          This card builds the listener command and lists the menu. Paste the line into your own Kali terminal. The desk does not open a Penelope shell.
         </p>
       </div>
       <div className="grid gap-3 px-4 py-4 sm:grid-cols-2">
@@ -223,62 +262,10 @@ export function PenelopeCard() {
       </div>
       <div className="flex flex-col gap-3 px-4 pb-4">
         <CommandBlock storageKey={`penelope:${mode}`} factory={ready ? plan.command : ""} empty={ready ? "" : plan.error} />
-        {ready ? (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="font-mono text-xs text-muted">{plan.nc}</p>
-            <button type="button" onClick={() => void copy("nc", plan.nc)} className="inline-flex min-h-11 items-center gap-1 rounded-lg px-2 text-xs text-muted">
-              {copied === "nc" ? "Copied" : "Copy nc"}
-            </button>
-          </div>
-        ) : null}
+        {ready ? <p className="font-mono text-xs text-muted">{plan.nc}</p> : null}
         {ready ? <p className="text-sm text-fg">{plan.why}</p> : null}
-        <div className="flex flex-wrap gap-2">
-          <button type="button" onClick={() => void start()} disabled={!ready || Boolean(running)} className="inline-flex min-h-11 w-fit items-center rounded-lg border border-primary bg-raised px-3 text-sm text-fg disabled:opacity-40">
-            {running ? "Penelope is running" : "Start Penelope"}
-          </button>
-          <button type="button" onClick={() => void killListener()} className="inline-flex min-h-11 w-fit items-center rounded-lg border border-dead px-3 text-sm text-dead">
-            Kill listener
-          </button>
-        </div>
-        {killNote ? <p className="text-sm text-muted">{killNote}</p> : null}
-        <div className="flex flex-wrap items-center gap-1">
-          <span className="px-1 font-mono text-xs text-muted">SESSION</span>
-          {["1", "2", "3", "4", "5"].map((n) => (
-            <button key={n} type="button" disabled={!running || !seenSession} onClick={() => void pickSession(Number(n))} className={"inline-flex h-9 min-w-9 items-center justify-center rounded-lg border px-2 text-xs disabled:opacity-40 " + (session === n ? "border-primary bg-raised text-fg" : "border-border text-muted")}>
-              {n}
-            </button>
-          ))}
-          <button type="button" disabled={!running || !seenSession} onClick={() => void press("detach")} className="inline-flex h-9 items-center rounded-lg border border-border px-2 text-xs text-fg disabled:opacity-40">
-            Menu
-          </button>
-          <button type="button" disabled={!running || !seenSession} onClick={() => void press("interact")} className="inline-flex h-9 items-center rounded-lg border border-border px-2 text-xs text-fg disabled:opacity-40">
-            Shell
-          </button>
-          <button type="button" disabled={!running || !seenSession} onClick={() => void press("payloads")} className="inline-flex h-9 items-center rounded-lg border border-border px-2 text-xs text-fg disabled:opacity-40">
-            Payloads
-          </button>
-          <button type="button" disabled={!running || !seenSession} onClick={() => void press("kill")} className="inline-flex h-9 items-center rounded-lg border border-border px-2 text-xs text-muted disabled:opacity-40">
-            Kill session
-          </button>
-          <button type="button" onClick={() => void killListener()} className="inline-flex h-9 items-center rounded-lg border border-dead px-2 text-xs text-dead">
-            Kill listener
-          </button>
-        </div>
-        <div className="flex flex-wrap items-center gap-1">
-          <input className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-bg px-2 font-mono text-xs text-fg outline-none" value={local} onChange={(event) => setLocal(event.target.value.trim())} aria-label="Kali path" spellCheck={false} />
-          <input className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-bg px-2 font-mono text-xs text-fg outline-none" value={remote} onChange={(event) => setRemote(event.target.value.trim())} aria-label="Target path" spellCheck={false} />
-          <button type="button" disabled={!running || !seenSession || "error" in penelopeLine("upload", session, local, remote)} onClick={() => void press("upload")} className="inline-flex h-9 items-center rounded-lg border border-primary bg-raised px-2 text-xs text-fg disabled:opacity-40">
-            Upload
-          </button>
-          <button type="button" disabled={!running || !seenSession || "error" in penelopeLine("download", session, local, remote)} onClick={() => void press("download")} className="inline-flex h-9 items-center rounded-lg border border-border px-2 text-xs text-fg disabled:opacity-40">
-            Download
-          </button>
-        </div>
-        <p className="text-xs text-muted">Click the black terminal and type. Drag across text and it is copied when you let go. Ctrl+V pastes. Ctrl+C copies a selection, and interrupts the shell when nothing is selected. Upload and Download leave the shell, move the file, then come back. Typing is paused while the file moves. Left box is the file on Kali. Right box is the path on the target.</p>
-        {busy ? <p className="text-sm text-muted">{busy}</p> : null}
-        {sendError ? <p className="text-sm text-dead">{sendError}</p> : null}
-        {shown ? <ShellTerm jobId={shown.id} output={shown.output} active={Boolean(running)} onKeys={onKeys} /> : <p className="text-sm text-muted">Start Penelope. The terminal opens here when the listener is up.</p>}
       </div>
+      <PenelopeHelp />
     </article>
   );
 }

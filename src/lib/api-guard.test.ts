@@ -5,7 +5,7 @@ import { guardDecision, tokensEqual } from "./api-guard.ts";
 import { DESK_TOKEN_SLOT, deskToken, guardNodeRequest } from "./api-guard.server.ts";
 
 const token = "ab".repeat(32);
-const names = new Set(["localhost", "127.0.0.1", "::1", "10.10.14.5"]);
+const names = new Set(["localhost", "127.0.0.1", "::1"]);
 
 function decide(over: Partial<Parameters<typeof guardDecision>[0]>) {
   return guardDecision({
@@ -38,7 +38,8 @@ test("a foreign host or origin is refused, including a rebinding name on the des
   assert.equal(decide({ host: "127.0.0.1" })?.status, 403);
   assert.equal(decide({ origin: "http://evil.example:81" })?.status, 403);
   assert.equal(decide({ origin: "http://127.0.0.1:80" })?.status, 403);
-  assert.equal(decide({ origin: "http://10.10.14.5:81" }), null);
+  assert.equal(decide({ origin: "http://10.10.14.5:81" })?.status, 403);
+  assert.equal(decide({ host: "10.10.14.5:81" })?.status, 403);
   assert.equal(decide({ method: "OPTIONS" })?.status, 403);
 });
 

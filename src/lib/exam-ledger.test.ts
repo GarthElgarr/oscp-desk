@@ -9,6 +9,18 @@ function ledger(over: Partial<ExamLedger> = {}): ExamLedger {
   return { ...emptyLedger(), ...over };
 }
 
+test("exam lock turns off and back on when no Meterpreter attempt is recorded", () => {
+  const off = applyLedger(emptyLedger(), { action: "patch", on: false }, NOW);
+  assert.equal(off.error, undefined);
+  assert.equal(off.ledger.on, false);
+  const on = applyLedger(off.ledger, { action: "patch", on: true }, NOW);
+  assert.equal(on.error, undefined);
+  assert.equal(on.ledger.on, true);
+  const again = applyLedger(on.ledger, { action: "patch", on: false }, NOW);
+  assert.equal(again.error, undefined);
+  assert.equal(again.ledger.on, false);
+});
+
 test("scope is hosts or one subnet no wider than /24", () => {
   const wide = applyLedger(emptyLedger(), { action: "patch", scope: ["10.10.10.0/16"] }, NOW);
   assert.match(wide.error ?? "", /\/24/);

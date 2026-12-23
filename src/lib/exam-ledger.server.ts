@@ -6,6 +6,8 @@ import { ensurePrivateDir, writePrivateFile } from "./private-file.ts";
 export const LEDGER_CORRUPT = "The exam ledger file on disk is not valid. Restore a backup.";
 export const LEDGER_PERMISSION =
   "Cannot read data/exam-ledger.json (permission denied). It may be owned by root from an earlier sudo run — fix with: sudo chown -R $USER:$USER data/ (or start the desk with sudo).";
+export const LEDGER_WRITE =
+  "Cannot write data/exam-ledger.json. Check the folder permissions, or start the desk with sudo.";
 
 export type LedgerRead = {
   ledger: ExamLedger;
@@ -76,7 +78,15 @@ function updateNow(action: unknown, now: number, root: string): { ledger: ExamLe
     return { ledger: found.ledger, error: found.error };
   }
   const result = applyLedger(found.ledger, action, now);
-  if (result.ledger !== found.ledger) writeLedger(root, result.ledger);
+  if (result.ledger !== found.ledger) {
+    try {
+      writeLedger(root, result.ledger);
+    } catch (err) {
+      const code = errnoCode(err);
+      const error = code === "EACCES" || code === "EPERM" ? LEDGER_PERMISSION : LEDGER_WRITE;
+      return { ledger: found.ledger, error };
+    }
+  }
   return result;
 }
 

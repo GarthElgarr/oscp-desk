@@ -38,7 +38,7 @@ export function CardManageBar({
           Add card
         </button>
         <label className={button + " cursor-pointer"}>
-          Upload cards
+          Import cards
           <input
             type="file"
             accept="application/json,.json"
@@ -61,7 +61,7 @@ export function CardManageBar({
           Download JSON template
         </button>
         <button type="button" aria-pressed={selectMode} onClick={onSelectMode} className={selectMode ? buttonOn : button}>
-          {selectMode ? "Selecting cards" : "Select cards"}
+          {selectMode ? "Exporting cards" : "Export cards"}
         </button>
         {hiddenCount > 0 ? (
           <button type="button" onClick={onShowHidden} className={button}>
@@ -128,15 +128,19 @@ export function HiddenCardsPanel({
 export function SelectCardsBar({
   selectedCount,
   sectionLabel,
+  sectionCount,
   onSelectSection,
   onClear,
   onDownload,
+  onExportSection,
 }: {
   selectedCount: number;
   sectionLabel: string;
+  sectionCount: number;
   onSelectSection: () => void;
   onClear: () => void;
   onDownload: () => void;
+  onExportSection: () => void;
 }) {
   return (
     <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 rounded-lg border border-primary bg-raised px-3 py-3">
@@ -149,11 +153,19 @@ export function SelectCardsBar({
       </button>
       <button
         type="button"
+        onClick={onExportSection}
+        disabled={sectionCount === 0}
+        className={button + " disabled:opacity-40"}
+      >
+        Export {sectionLabel} ({sectionCount})
+      </button>
+      <button
+        type="button"
         onClick={onDownload}
         disabled={selectedCount === 0}
         className={buttonOn + " disabled:opacity-40"}
       >
-        Download selected ({selectedCount})
+        Export selected ({selectedCount})
       </button>
     </div>
   );

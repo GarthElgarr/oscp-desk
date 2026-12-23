@@ -308,7 +308,7 @@ export function exportCardPack(ids: string[], when = new Date()): CardPackExport
     seen.add(id);
     cards.push(card);
   }
-  if (cards.length === 0) return { error: "Select at least one card to download." };
+  if (cards.length === 0) return { error: "Select at least one card to export." };
   const pack: CardPack = {
     kind: CARD_PACK_KIND,
     schemaVersion: CARD_PACK_SCHEMA,

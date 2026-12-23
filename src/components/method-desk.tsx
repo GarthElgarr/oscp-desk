@@ -202,8 +202,9 @@ function loadIds(key: string): Set<string> {
   if (typeof window === "undefined") return new Set();
   try {
     const raw = localStorage.getItem(key);
-    const ids = raw ? (JSON.parse(raw) as string[]) : [];
-    return new Set(ids);
+    const ids = raw ? (JSON.parse(raw) as unknown) : [];
+    if (!Array.isArray(ids)) return new Set();
+    return new Set(ids.filter((id): id is string => typeof id === "string"));
   } catch {
     return new Set();
   }
@@ -690,6 +691,25 @@ export function MethodDesk() {
               onShowHidden={() => setShowHidden(true)}
             />
           ) : null}
+          {showAddCard(section) && selectMode ? (
+            <SelectCardsBar
+              selectedCount={selected.size}
+              sectionLabel={section === "All" ? "this list" : section}
+              sectionCount={selectableIds.length}
+              onSelectSection={() => setSelected(new Set(selectableIds))}
+              onClear={() => setSelected(new Set())}
+              onDownload={() => {
+                const result = downloadSelectedCards([...selected]);
+                setManageNote(result.note);
+                setManageBad(result.bad);
+              }}
+              onExportSection={() => {
+                const result = downloadSelectedCards(selectableIds);
+                setManageNote(result.note);
+                setManageBad(result.bad);
+              }}
+            />
+          ) : null}
           <div className="relative flex flex-col gap-2 sm:flex-row">
             <div className="relative min-w-0 flex-1">
               <label className="flex items-center gap-2 rounded-lg border border-border bg-bg px-3 py-2">
@@ -906,19 +926,6 @@ export function MethodDesk() {
           ) : null}
           {section === "API" ? <JwtCheck /> : null}
           {section === "Report" ? <ReportWriter /> : null}
-          {showAddCard(section) && selectMode ? (
-            <SelectCardsBar
-              selectedCount={selected.size}
-              sectionLabel={section === "All" ? "this list" : section}
-              onSelectSection={() => setSelected(new Set(selectableIds))}
-              onClear={() => setSelected(new Set())}
-              onDownload={() => {
-                const result = downloadSelectedCards([...selected]);
-                setManageNote(result.note);
-                setManageBad(result.bad);
-              }}
-            />
-          ) : null}
           {showHidden ? <HiddenCardsPanel layout={layout} onClose={() => setShowHidden(false)} /> : null}
           {showAddCard(section) && addingCard ? (
             <AddCustomCardPanel

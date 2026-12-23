@@ -31,7 +31,7 @@ export function penelopePlan(input: {
       args,
       command: `penelope ${args.join(" ")}`,
       nc: `nc ${host} ${port}`,
-      why: "This connects out to a shell that is already listening on the target. -c is that host. -p is its port. -O leaves the exam modules off. When the shell is caught, Penelope enters it. The box below types on that shell. Sessions, Upload, and Download step back to the menu first. Paste the command into your own terminal if you would rather not run it here.",
+      why: "This connects out to a shell that is already listening on the target. -c is that host. -p is its port. -O leaves the exam modules off. Paste the command into your own Kali terminal. When the shell arrives, F12 opens the menu.",
     };
   }
   if (!ifaceOk(iface)) {
@@ -45,75 +45,6 @@ export function penelopePlan(input: {
     args,
     command: `penelope ${args.join(" ")}`,
     nc: `nc -lvnp ${port}`,
-    why: "Penelope listens here. The payload LHOST is your tun0 address, not 127.0.0.1, and the port is this port. -O keeps the exam modules off. When a shell arrives, Penelope enters it, and the box below runs on that shell. Sessions, Upload, and Download leave the shell first, then run. Detach is that same step without a command after it.",
+    why: "Penelope listens here. The payload LHOST is your tun0 address, not 127.0.0.1, and the port is this port. -O keeps the exam modules off. Paste the command into your own Kali terminal. When a shell arrives, F12 opens the menu for sessions, upload, and download.",
   };
-}
-
-const PATH = /^[A-Za-z0-9_./:@+=,~-]{1,180}$/;
-
-/** F12. Penelope detaches only when this is the entire chunk it reads. */
-export const PENELOPE_DETACH = "\u001b[24~";
-
-export function penelopeInShell(output: string): boolean {
-  const esc = String.fromCharCode(27);
-  const text = output.replace(new RegExp(`${esc}\\[[0-9;?]*[ -/]*[@-~]`, "g"), "");
-  let last = "";
-  for (const match of text.matchAll(/Interacting with session|Session detached/g)) last = match[0];
-  return last === "Interacting with session";
-}
-
-export type PenelopeBeat =
-  | { kind: "only"; data: string }
-  | { kind: "line"; text: string }
-  | { kind: "until"; what: "detached" | "attached" | "transfer"; ms: number; stop: boolean };
-
-/** Menu actions as separate writes. F12 is never in the same write as anything else. */
-export function penelopeBeats(
-  action: string,
-  inShell: boolean,
-  session: string,
-  local: string,
-  remote: string,
-  forceLeave = false,
-): PenelopeBeat[] | { error: string } {
-  const line = penelopeLine(action, session, local, remote);
-  if ("error" in line) return line;
-  const id = session.trim() || "1";
-  if (action === "interrupt") return [{ kind: "only", data: "\u0003" }];
-  if (action === "interact" && inShell && !forceLeave) return [];
-  const beats: PenelopeBeat[] = [];
-  if (inShell) {
-    beats.push({ kind: "only", data: PENELOPE_DETACH });
-    beats.push({ kind: "until", what: "detached", ms: 4000, stop: true });
-  }
-  if (action !== "detach") beats.push({ kind: "line", text: line.text });
-  if (action === "upload" || action === "download") {
-    beats.push({ kind: "until", what: "transfer", ms: 180_000, stop: false });
-    beats.push({ kind: "line", text: `interact ${id}\n` });
-    beats.push({ kind: "until", what: "attached", ms: 5000, stop: false });
-  } else if (action === "interact") {
-    beats.push({ kind: "until", what: "attached", ms: 5000, stop: false });
-  }
-  return beats;
-}
-
-export function penelopeLine(action: string, session: string, local: string, remote: string): { text: string; label: string } | { error: string } {
-  const id = session.trim() || "1";
-  if (!/^[1-9]\d?$/.test(id)) return { error: "The session is a number Penelope printed, usually 1." };
-  if (action === "sessions") return { text: "sessions\n", label: "sessions" };
-  if (action === "interact") return { text: `interact ${id}\n`, label: `interact ${id}` };
-  if (action === "upgrade") return { text: "upgrade\n", label: "upgrade" };
-  if (action === "spawn") return { text: "spawn\n", label: "spawn" };
-  if (action === "payloads") return { text: "payloads\n", label: "payloads" };
-  if (action === "listeners") return { text: "listeners\n", label: "listeners" };
-  if (action === "kill") return { text: `kill ${id}\n`, label: `kill ${id}` };
-  if (action === "detach") return { text: "\u001b[24~", label: "detach" };
-  if (action === "interrupt") return { text: "\u0003", label: "interrupt" };
-  if (action === "upload" || action === "download") {
-    if (!PATH.test(local) || local.split("/").includes("..")) return { error: "The Kali path has no spaces and no .." };
-    if (!PATH.test(remote) || remote.split("/").includes("..")) return { error: "The target path has no spaces and no .." };
-    const line = action === "upload" ? `upload ${local} ${remote}\n` : `download ${remote} ${local}\n`;
-    return { text: line, label: line.trim() };
-  }
-  return { error: "That is not a Penelope menu command." };
 }

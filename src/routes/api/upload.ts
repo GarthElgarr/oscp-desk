@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { PIVOT_AGENT_NAMES } from "@/lib/pivot-arch";
+import { readJsonBody } from "@/lib/read-json";
 
 function formText(form: FormData, name: string): string {
   const value = form.get(name);
@@ -68,12 +69,9 @@ export const Route = createFileRoute("/api/upload")({
         return Response.json({ ok: true, saved, errors });
       },
       DELETE: async ({ request }) => {
-        let body: unknown;
-        try {
-          body = await request.json();
-        } catch {
-          return new Response("The request was not JSON.\n", { status: 400 });
-        }
+        const parsed = await readJsonBody(request);
+        if (!parsed.ok) return new Response(`${parsed.error}\n`, { status: parsed.status });
+        const body = parsed.value;
         const name =
           body && typeof body === "object" && "name" in body && typeof body.name === "string"
             ? body.name
