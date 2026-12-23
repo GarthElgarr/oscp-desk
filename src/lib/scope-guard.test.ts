@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
 import { examBlock } from "./exam-block.ts";
+import { LEDGER_CORRUPT, LEDGER_PERMISSION } from "./exam-ledger.server.ts";
 import { hydraArgsOk } from "./hydra-args.ts";
 import { hydraHttp } from "./hydra.server.ts";
 import { nmapHttp } from "./nmap-scan.server.ts";
-import { commandAllowed, targetAllowed } from "./scope-guard.server.ts";
+import { commandAllowed, examGuard, targetAllowed } from "./scope-guard.server.ts";
 import { testTmp } from "./test-tmp.ts";
 
 function scopedRoot(t: TestContext): string {
@@ -105,4 +106,50 @@ test("a banned command is refused only while the exam lock is on", (t) => {
   assert.equal(examBlock({ on: false, scope: [] }, ["10.10.10.5"], "sqlmap -u http://10.10.10.5"), null);
   const root = scopedRoot(t);
   assert.match(commandAllowed("sqlmap -u http://10.10.10.5", root) ?? "", /sqlmap/);
+});
+
+test("a missing exam ledger does not block a scan", (t) => {
+  const root = testTmp(t, "oscp-scope-");
+  assert.equal(targetAllowed("10.10.10.5", root), null);
+  assert.equal(commandAllowed("nmap -sV 10.10.10.5", root), null);
+  assert.equal(examGuard(["10.10.10.5"], "nmap -sV 10.10.10.5", root), null);
+});
+
+test("a corrupt exam ledger is refused with the restore message", (t) => {
+  const root = testTmp(t, "oscp-scope-");
+  mkdirSync(path.join(root, "data"));
+  writeFileSync(path.join(root, "data", "exam-ledger.json"), "{not json");
+  assert.equal(targetAllowed("10.10.10.5", root), LEDGER_CORRUPT);
+  assert.equal(commandAllowed("nmap -sV 10.10.10.5", root), LEDGER_CORRUPT);
+  assert.equal(examGuard(["10.10.10.5"], "nmap -sV 10.10.10.5", root), LEDGER_CORRUPT);
+});
+
+test("an unreadable exam ledger is refused with the permission message", async (t) => {
+  if (typeof process.getuid === "function" && process.getuid() === 0) {
+    t.skip("root can still read a mode 000 ledger");
+    return;
+  }
+  const root = scopedRoot(t);
+  const file = path.join(root, "data", "exam-ledger.json");
+  chmodSync(file, 0);
+  try {
+    assert.equal(targetAllowed("10.10.10.5", root), LEDGER_PERMISSION);
+    assert.equal(commandAllowed("nmap -sV 10.10.10.5", root), LEDGER_PERMISSION);
+    assert.equal(examGuard(["10.10.10.5"], "nmap -sV 10.10.10.5", root), LEDGER_PERMISSION);
+
+    let nmapStarted = false;
+    const nmap = nmapHttp(
+      { id: "nmap-perm", profile: "quick", target: "10.10.10.5", name: "perm" },
+      () => {
+        nmapStarted = true;
+        return true;
+      },
+      root,
+    );
+    assert.equal(nmap.status, 403);
+    assert.equal(await nmap.text(), `${LEDGER_PERMISSION}\n`);
+    assert.equal(nmapStarted, false);
+  } finally {
+    chmodSync(file, 0o600);
+  }
 });

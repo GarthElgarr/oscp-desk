@@ -6,9 +6,9 @@ export const Route = createFileRoute("/api/exam")({
   server: {
     handlers: {
       GET: async () => {
-        const ledger = readLedger();
-        if (!ledger) return new Response("The exam ledger file is not valid. Restore a backup.\n", { status: 500 });
-        return Response.json(ledger);
+        const found = readLedger();
+        if (found.error) return new Response(`${found.error}\n`, { status: 500 });
+        return Response.json(found.ledger);
       },
       POST: async ({ request }) => {
         let body: unknown;
