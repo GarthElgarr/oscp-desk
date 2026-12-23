@@ -11,6 +11,7 @@ import { Builders, type ToolId } from "@/components/tool-builders";
 import { UploadsPanel } from "@/components/uploads-panel";
 import { WinrmCard } from "@/components/winrm-card";
 import { PenelopeCard } from "@/components/penelope-card";
+import { BloodhoundCard } from "@/components/bloodhound-card";
 import { getLoot, getLootServer, subscribeLoot } from "@/lib/loot";
 import { LootCard } from "@/components/loot-card";
 import { NotesPanel } from "@/components/notes-panel";
@@ -159,7 +160,7 @@ const CARD_LINKS: Record<string, DeskLink[]> = {
   "ad-pth": [{ label: "impacket", section: "Active Directory", tool: "impacket", anchor: "builder-impacket" }],
   "ad-dcsync": [{ label: "impacket", section: "Active Directory", tool: "impacket", anchor: "builder-impacket" }],
   "ad-nocreds": [{ label: "nxc", section: "Active Directory", tool: "nxc", anchor: "builder-nxc" }, { label: "Kerbrute", section: "Builders", tool: "ad", anchor: "builder-ad" }],
-  "ad-bh": [{ label: "nxc", section: "Active Directory", tool: "nxc", anchor: "builder-nxc" }, { label: "BloodHound", section: "Builders", tool: "ad", anchor: "builder-ad" }],
+  "ad-bh": [{ label: "BloodHound", section: "Active Directory", anchor: "panel-bloodhound" }, { label: "nxc", section: "Active Directory", tool: "nxc", anchor: "builder-nxc" }, { label: "BloodHound collect", section: "Builders", tool: "ad", anchor: "builder-ad" }],
   "ad-deleg": [{ label: "impacket", section: "Active Directory", tool: "impacket", anchor: "builder-impacket" }],
   "ad-laps": [{ label: "nxc", section: "Active Directory", tool: "nxc", anchor: "builder-nxc" }],
   "ad-gpp": [{ label: "nxc", section: "Active Directory", tool: "nxc", anchor: "builder-nxc" }],
@@ -249,6 +250,7 @@ const PLACES: SearchHit[] = [
   { key: "loot", label: "Loot", section: "Loot", anchor: "panel-loot", blob: "loot hash password nthash netntlm ssh key" },
   { key: "notes", label: "Notes", section: "Notes", anchor: "panel-notes", blob: "notes box write" },
   { key: "penelope", label: "Penelope listener", section: "Shells", anchor: "panel-penelope", blob: "penelope listener shell nc" },
+  { key: "bloodhound", label: "BloodHound launcher", section: "Active Directory", anchor: "panel-bloodhound", blob: "bloodhound bloodhound-cli containers ui login 8080" },
   { key: "winrm", label: "Evil-WinRM", section: "Shells", anchor: "panel-winrm", blob: "evil-winrm winrm" },
   { key: "jwt", label: "JWT reader", section: "API", anchor: "panel-jwt", blob: "jwt bearer token api openapi swagger" },
   { key: "report", label: "Report", section: "Report", anchor: "panel-report", blob: "report write findings" },
@@ -779,7 +781,14 @@ export function MethodDesk() {
             </button>
           </div>
           <InstallTools />
-          <GlobalConfig />
+          <GlobalConfig
+            onBloodHound={() => {
+              setQuery("");
+              setOpenOnly(false);
+              setSection("Active Directory");
+              setJump({ anchor: "panel-bloodhound", n: Date.now() });
+            }}
+          />
         </div>
       </header>
 
@@ -859,6 +868,7 @@ export function MethodDesk() {
           {showLoot ? <LootCard focusId={lootFocus} /> : null}
           {showPenelope ? <PenelopeCard /> : null}
           {showWinrm ? <WinrmCard /> : null}
+          {section === "Active Directory" ? <BloodhoundCard /> : null}
           {section === "Notes" ? <NotesPanel onOpenLoot={(id) => { setLootFocus(id); setSection("Loot"); }} /> : null}
           {section === "Runs" ? (
             <article id="panel-runs" className="min-w-0 overflow-hidden rounded-lg border border-primary bg-surface">

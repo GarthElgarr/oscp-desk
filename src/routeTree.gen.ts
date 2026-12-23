@@ -14,6 +14,7 @@ import { Route as AiRouteImport } from './routes/ai'
 import { Route as ReportRouteImport } from './routes/report'
 import { Route as SatelliteRouteImport } from './routes/satellite'
 import { Route as ApiAdRouteImport } from './routes/api/ad'
+import { Route as ApiBloodhoundRouteImport } from './routes/api/bloodhound'
 import { Route as ApiExamRouteImport } from './routes/api/exam'
 import { Route as ApiHydraRouteImport } from './routes/api/hydra'
 import { Route as ApiImpacketRouteImport } from './routes/api/impacket'
@@ -55,6 +56,11 @@ const SatelliteRoute = SatelliteRouteImport.update({
 const ApiAdRoute = ApiAdRouteImport.update({
   id: '/api/ad',
   path: '/api/ad',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiBloodhoundRoute = ApiBloodhoundRouteImport.update({
+  id: '/api/bloodhound',
+  path: '/api/bloodhound',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiExamRoute = ApiExamRouteImport.update({
@@ -149,6 +155,7 @@ export interface FileRoutesByFullPath {
   '/report': typeof ReportRoute
   '/satellite': typeof SatelliteRoute
   '/api/ad': typeof ApiAdRoute
+  '/api/bloodhound': typeof ApiBloodhoundRoute
   '/api/exam': typeof ApiExamRoute
   '/api/hydra': typeof ApiHydraRoute
   '/api/impacket': typeof ApiImpacketRoute
@@ -173,6 +180,7 @@ export interface FileRoutesByTo {
   '/report': typeof ReportRoute
   '/satellite': typeof SatelliteRoute
   '/api/ad': typeof ApiAdRoute
+  '/api/bloodhound': typeof ApiBloodhoundRoute
   '/api/exam': typeof ApiExamRoute
   '/api/hydra': typeof ApiHydraRoute
   '/api/impacket': typeof ApiImpacketRoute
@@ -198,6 +206,7 @@ export interface FileRoutesById {
   '/report': typeof ReportRoute
   '/satellite': typeof SatelliteRoute
   '/api/ad': typeof ApiAdRoute
+  '/api/bloodhound': typeof ApiBloodhoundRoute
   '/api/exam': typeof ApiExamRoute
   '/api/hydra': typeof ApiHydraRoute
   '/api/impacket': typeof ApiImpacketRoute
@@ -224,6 +233,7 @@ export interface FileRouteTypes {
     | '/report'
     | '/satellite'
     | '/api/ad'
+    | '/api/bloodhound'
     | '/api/exam'
     | '/api/hydra'
     | '/api/impacket'
@@ -248,6 +258,7 @@ export interface FileRouteTypes {
     | '/report'
     | '/satellite'
     | '/api/ad'
+    | '/api/bloodhound'
     | '/api/exam'
     | '/api/hydra'
     | '/api/impacket'
@@ -272,6 +283,7 @@ export interface FileRouteTypes {
     | '/report'
     | '/satellite'
     | '/api/ad'
+    | '/api/bloodhound'
     | '/api/exam'
     | '/api/hydra'
     | '/api/impacket'
@@ -297,6 +309,7 @@ export interface RootRouteChildren {
   ReportRoute: typeof ReportRoute
   SatelliteRoute: typeof SatelliteRoute
   ApiAdRoute: typeof ApiAdRoute
+  ApiBloodhoundRoute: typeof ApiBloodhoundRoute
   ApiExamRoute: typeof ApiExamRoute
   ApiHydraRoute: typeof ApiHydraRoute
   ApiImpacketRoute: typeof ApiImpacketRoute
@@ -351,6 +364,13 @@ declare module '@tanstack/react-router' {
       path: '/api/ad'
       fullPath: '/api/ad'
       preLoaderRoute: typeof ApiAdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/bloodhound': {
+      id: '/api/bloodhound'
+      path: '/api/bloodhound'
+      fullPath: '/api/bloodhound'
+      preLoaderRoute: typeof ApiBloodhoundRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/exam': {
@@ -481,6 +501,7 @@ const rootRouteChildren: RootRouteChildren = {
   ReportRoute: ReportRoute,
   SatelliteRoute: SatelliteRoute,
   ApiAdRoute: ApiAdRoute,
+  ApiBloodhoundRoute: ApiBloodhoundRoute,
   ApiExamRoute: ApiExamRoute,
   ApiHydraRoute: ApiHydraRoute,
   ApiImpacketRoute: ApiImpacketRoute,
