@@ -60,6 +60,17 @@ import {
   METHOD_UNSURE_KEY,
   SAT_UNSURE_KEY,
 } from "./desk-ticks.ts";
+import {
+  EXAM_FLAGS_KEY,
+  countExamFlags,
+  getExamFlags,
+  readExamFlags,
+  reloadExamFlags,
+  setAdProof,
+  setStandaloneFlag,
+  setStandaloneNote,
+  updateExamFlags,
+} from "./exam-flags.ts";
 import { getExam, reloadExam, setExam } from "./exam-lock.ts";
 import { LOOT_STORE_KEY, getLoot, reloadLoot, replaceLoot, subscribeLoot } from "./loot.ts";
 import { getMatrixColor, reloadMatrixColor, setMatrixColor } from "./matrix-color.ts";
@@ -117,6 +128,7 @@ function resetLive() {
   reloadGlobals();
   reloadMatrixColor();
   reloadExam();
+  reloadExamFlags();
 }
 
 function seedDesk() {
@@ -257,6 +269,7 @@ test("a v2 backup round-trips every desk section and refreshes live stores", () 
     "report",
     "ticks",
     "preferences",
+    "examFlags",
   ]);
   assert.equal(cardTicks > 0, true);
   assert.equal(customTicks > 0, true);
@@ -552,6 +565,81 @@ test("a v2 backup round-trips card colors, and an older layout file still restor
   assert.equal(olderRestored.restored.includes("cardLayout"), true);
   assert.deepEqual(getCardLayout().hidden, ["exam-set"]);
   assert.deepEqual(getCardLayout().colors, {});
+});
+
+test("a v2 backup round-trips the exam flag tracker and a v1 file leaves it alone", () => {
+  resetLive();
+  seedDesk();
+  let tracker = setStandaloneFlag(getExamFlags(), 0, "local", true);
+  tracker = setStandaloneFlag(tracker, 0, "proof", true);
+  tracker = setStandaloneNote(tracker, 1, "standalone-two");
+  tracker = setAdProof(tracker, "dc", true);
+  updateExamFlags(tracker);
+  const file = exportDeskBackup(when);
+  assert.equal(file.backup.schemaVersion, DESK_BACKUP_SCHEMA);
+  assert.equal(file.included.includes("examFlags"), true);
+  assert.equal(file.backup.examFlags?.standalones[0]?.local, true);
+  assert.equal(file.backup.examFlags?.standalones[0]?.proof, true);
+  assert.equal(file.backup.examFlags?.standalones[1]?.note, "standalone-two");
+  assert.equal(file.backup.examFlags?.ad[2]?.proof, true);
+  assert.match(backupSavedNote(file.included), /exam flags/);
+
+  updateExamFlags(setStandaloneFlag(getExamFlags(), 2, "proof", true));
+  assert.equal(getExamFlags().standalones[2]?.proof, true);
+
+  const restored = importDeskBackup(file.json);
+  assert.equal(restored.ok, true);
+  if (!restored.ok) return;
+  assert.equal(restored.restored.includes("examFlags"), true);
+  assert.deepEqual(countExamFlags(getExamFlags()), { standalone: 2, ad: 1, total: 3 });
+  assert.equal(getExamFlags().standalones[1]?.note, "standalone-two");
+  assert.equal(getExamFlags().standalones[2]?.proof, false);
+  assert.equal(readExamFlags(localStorage).ad[2]?.proof, true);
+
+  const kept = localStorage.getItem(EXAM_FLAGS_KEY);
+  const notes = localStorage.getItem(NOTES_STORE_KEY);
+  const legacy = JSON.stringify({
+    kind: "oscp-desk-card-backup",
+    format: 1,
+    savedAt: when.toISOString(),
+    cards: { [method]: { title: "Legacy order" } },
+  });
+  const legacyRestored = importDeskBackup(legacy);
+  assert.equal(legacyRestored.ok, true);
+  assert.equal(localStorage.getItem(EXAM_FLAGS_KEY), kept);
+  assert.equal(localStorage.getItem(NOTES_STORE_KEY), notes);
+
+  const v2NoFlags = JSON.stringify({
+    schemaVersion: 2,
+    app: DESK_BACKUP_APP,
+    exportedAt: when.toISOString(),
+    cardEdits: { [method]: { title: "Still v2" } },
+  });
+  const v2Restored = importDeskBackup(v2NoFlags);
+  assert.equal(v2Restored.ok, true);
+  assert.equal(localStorage.getItem(EXAM_FLAGS_KEY), kept);
+  assert.equal(getExamFlags().ad[2]?.proof, true);
+});
+
+test("an invalid exam flag section is skipped and the rest of a v2 file still restores", () => {
+  resetLive();
+  seedDesk();
+  updateExamFlags(setAdProof(getExamFlags(), "foothold", true));
+  const kept = localStorage.getItem(EXAM_FLAGS_KEY);
+  const file = {
+    schemaVersion: 2,
+    app: DESK_BACKUP_APP,
+    exportedAt: when.toISOString(),
+    cardEdits: { [method]: { title: "Flags skipped" } },
+    examFlags: "not-a-tracker",
+  };
+  const restored = importDeskBackup(JSON.stringify(file));
+  assert.equal(restored.ok, true);
+  if (!restored.ok) return;
+  assert.equal(restored.skipped.includes("examFlags"), true);
+  assert.equal(getCardEdits()[method]?.title, "Flags skipped");
+  assert.equal(localStorage.getItem(EXAM_FLAGS_KEY), kept);
+  assert.equal(getExamFlags().ad[0]?.proof, true);
 });
 
 test("reset all edits leaves notes, loot, the report, custom cards, and ticks", () => {

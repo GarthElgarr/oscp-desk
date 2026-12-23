@@ -62,6 +62,15 @@ import {
   writeDeskTicks,
   type DeskTicks,
 } from "./desk-ticks.ts";
+import {
+  emptyExamFlags,
+  examFlagsHaveAny,
+  parseExamFlags,
+  readExamFlags,
+  reloadExamFlags,
+  writeExamFlags,
+  type ExamFlagTracker,
+} from "./exam-flags.ts";
 import { reloadExam } from "./exam-lock.ts";
 import { LOOT_STORE_KEY, getLoot, parseStoredLoot, reloadLoot, replaceLoot, type LootItem } from "./loot.ts";
 import { reloadMatrixColor } from "./matrix-color.ts";
@@ -91,7 +100,8 @@ export type DeskBackupSection =
   | "loot"
   | "report"
   | "ticks"
-  | "preferences";
+  | "preferences"
+  | "examFlags";
 
 export type DeskBackupV2 = {
   schemaVersion: number;
@@ -106,6 +116,7 @@ export type DeskBackupV2 = {
   report?: ExamReport | null;
   ticks?: DeskTicks;
   preferences?: DeskPreferences;
+  examFlags?: ExamFlagTracker;
 };
 
 export type DeskBackupExport = {
@@ -134,6 +145,7 @@ const SECTION_LABEL: Record<DeskBackupSection, string> = {
   report: "report",
   ticks: "ticks",
   preferences: "preferences",
+  examFlags: "exam flags",
 };
 
 function joinAnd(parts: string[]): string {
@@ -281,6 +293,7 @@ function includedSections(backup: DeskBackupV2): DeskBackupSection[] {
   if (backup.report) included.push("report");
   if (backup.ticks && ticksHaveAny(backup.ticks)) included.push("ticks");
   if (backup.preferences && preferencesHaveAny(backup.preferences)) included.push("preferences");
+  if (backup.examFlags && examFlagsHaveAny(backup.examFlags)) included.push("examFlags");
   return included;
 }
 
@@ -301,6 +314,7 @@ export function buildDeskBackup(storage: StorageLike, when: Date): DeskBackupExp
   const report = currentReport(storage);
   const ticks = readDeskTicks(storage);
   const preferences = readPreferences(storage);
+  const examFlags = readExamFlags(storage);
   const backup: DeskBackupV2 = {
     schemaVersion: DESK_BACKUP_SCHEMA,
     app: DESK_BACKUP_APP,
@@ -314,6 +328,7 @@ export function buildDeskBackup(storage: StorageLike, when: Date): DeskBackupExp
     report,
     ticks,
     preferences,
+    examFlags,
   };
   return {
     filename: backupFilename(when),
@@ -333,6 +348,7 @@ function notifyLiveStores(restored: DeskBackupSection[]) {
     reloadMatrixColor();
     reloadExam();
   }
+  if (restored.includes("examFlags")) reloadExamFlags();
   if (restored.includes("report")) {
     window.dispatchEvent(new Event(REPORT_EXTERNAL_EVENT));
   }
@@ -458,6 +474,15 @@ function applyV2(storage: StorageLike, row: Record<string, unknown>): DeskBackup
     }
   }
 
+  if (row.examFlags !== undefined) {
+    const examFlags = parseExamFlags(row.examFlags);
+    if (!examFlags) skipped.push("examFlags");
+    else {
+      writeExamFlags(storage, examFlags);
+      restored.push("examFlags");
+    }
+  }
+
   notifyLiveStores(restored);
   return { ok: true, restored, skipped, legacy: false };
 }
@@ -493,7 +518,8 @@ export function importDeskBackup(raw: string, storage: StorageLike | null = brow
     row.cardLayout !== undefined ||
     row.notes !== undefined ||
     row.loot !== undefined ||
-    row.ticks !== undefined;
+    row.ticks !== undefined ||
+    row.examFlags !== undefined;
   if (!looksV2) return { ok: false, error: "That file is not a desk backup." };
 
   if (row.app !== undefined && row.app !== DESK_BACKUP_APP) {
@@ -519,6 +545,7 @@ export function exportDeskBackup(when = new Date()): DeskBackupExport {
       report: null,
       ticks: emptyTicks(),
       preferences: emptyPreferences(),
+      examFlags: emptyExamFlags(),
     };
     return { filename: backupFilename(when), json: JSON.stringify(empty, null, 2), backup: empty, included: [] };
   }
