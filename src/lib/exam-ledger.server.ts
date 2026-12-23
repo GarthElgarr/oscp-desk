@@ -3,6 +3,15 @@ import path from "node:path";
 import { applyLedger, emptyLedger, parseLedger, type ExamLedger } from "./exam-ledger.ts";
 import { ensurePrivateDir, writePrivateFile } from "./private-file.ts";
 
+export const LEDGER_CORRUPT = "The exam ledger file on disk is not valid. Restore a backup.";
+export const LEDGER_PERMISSION =
+  "Cannot read data/exam-ledger.json (permission denied). It may be owned by root from an earlier sudo run — fix with: sudo chown -R $USER:$USER data/ (or start the desk with sudo).";
+
+export type LedgerRead = {
+  ledger: ExamLedger;
+  error?: string;
+};
+
 export function ledgerFile(root = process.cwd()): string {
   return path.join(root, "data", "exam-ledger.json");
 }
@@ -22,22 +31,34 @@ export function migrateLedger(root: string) {
   chmodSync(next, 0o600);
 }
 
-function load(root: string): { ledger: ExamLedger; corrupt: boolean } {
-  migrateLedger(root);
+function errnoCode(err: unknown): string | undefined {
+  if (!err || typeof err !== "object" || !("code" in err)) return undefined;
+  const code = (err as { code?: unknown }).code;
+  return typeof code === "string" ? code : undefined;
+}
+
+/** Missing files are empty. Permission errors stay distinct from invalid JSON. */
+export function ledgerLoadError(err: unknown): string | undefined {
+  const code = errnoCode(err);
+  if (code === "ENOENT") return undefined;
+  if (code === "EACCES" || code === "EPERM") return LEDGER_PERMISSION;
+  return LEDGER_CORRUPT;
+}
+
+function load(root: string): LedgerRead {
   try {
+    migrateLedger(root);
     const parsed = parseLedger(JSON.parse(readFileSync(ledgerFile(root), "utf8")));
-    if (!parsed) return { ledger: emptyLedger(), corrupt: true };
-    return { ledger: parsed, corrupt: false };
+    if (!parsed) return { ledger: emptyLedger(), error: LEDGER_CORRUPT };
+    return { ledger: parsed };
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === "ENOENT") return { ledger: emptyLedger(), corrupt: false };
-    return { ledger: emptyLedger(), corrupt: true };
+    const error = ledgerLoadError(err);
+    return error ? { ledger: emptyLedger(), error } : { ledger: emptyLedger() };
   }
 }
 
-export function readLedger(root = process.cwd()): ExamLedger | null {
-  const found = load(root);
-  return found.corrupt ? null : found.ledger;
+export function readLedger(root = process.cwd()): LedgerRead {
+  return load(root);
 }
 
 function writeLedger(root: string, ledger: ExamLedger) {
@@ -51,8 +72,8 @@ function writeLedger(root: string, ledger: ExamLedger) {
 function updateNow(action: unknown, now: number, root: string): { ledger: ExamLedger; error?: string } {
   const found = load(root);
   const replace = Boolean(action && typeof action === "object" && (action as { action?: unknown }).action === "replace");
-  if (found.corrupt && !replace) {
-    return { ledger: found.ledger, error: "The exam ledger file on disk is not valid. Restore a backup." };
+  if (found.error && (found.error === LEDGER_PERMISSION || !replace)) {
+    return { ledger: found.ledger, error: found.error };
   }
   const result = applyLedger(found.ledger, action, now);
   if (result.ledger !== found.ledger) writeLedger(root, result.ledger);

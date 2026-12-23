@@ -18,8 +18,9 @@ test("clearing scans leaves the exam ledger in data/", async (t) => {
   assert.equal(before.ledger.hosts[0]?.ip, "10.10.10.5");
   clearScanFiles(root);
   const after = readLedger(root);
-  assert.equal(after?.hosts[0]?.ip, "10.10.10.5");
-  assert.equal(after?.hosts[0]?.note, "dc");
+  assert.equal(after.error, undefined);
+  assert.equal(after.ledger.hosts[0]?.ip, "10.10.10.5");
+  assert.equal(after.ledger.hosts[0]?.note, "dc");
   assert.equal(readFileSync(path.join(root, "scans", "keep.tmp"), "utf8"), "stay");
   assert.throws(() => readFileSync(path.join(root, "scans", "notes.txt"), "utf8"));
   assert.equal(readFileSync(path.join(root, "data", "exam-ledger.json"), "utf8").includes("10.10.10.5"), true);

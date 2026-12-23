@@ -1,15 +1,52 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import test, { type TestContext } from "node:test";
-import { ledgerFile, legacyLedgerFile, migrateLedger } from "./exam-ledger.server.ts";
+import { emptyLedger } from "./exam-ledger.ts";
+import {
+  LEDGER_CORRUPT,
+  LEDGER_PERMISSION,
+  ledgerFile,
+  ledgerLoadError,
+  legacyLedgerFile,
+  migrateLedger,
+  readLedger,
+  updateLedger,
+} from "./exam-ledger.server.ts";
 import { testTmp } from "./test-tmp.ts";
 
 const MOVED = '{"on":false,"scope":["10.10.10.5"]}\n';
 const KEPT = '{"on":true,"scope":["10.10.10.0/24"]}\n';
+const VALID = JSON.stringify({
+  on: true,
+  startedAt: 0,
+  meterpreterHost: "",
+  scope: ["10.10.10.0/24"],
+  hosts: [],
+  msf: [],
+  audit: [],
+});
 
 function tempRoot(t: TestContext): string {
   return testTmp(t, "oscp-ledger-");
+}
+
+function asRoot(): boolean {
+  return typeof process.getuid === "function" && process.getuid() === 0;
+}
+
+function writeLedger(root: string, body: string) {
+  mkdirSync(path.join(root, "data"), { recursive: true });
+  writeFileSync(ledgerFile(root), body);
+}
+
+async function withDeniedRead(target: string, restore: number, run: () => void | Promise<void>) {
+  chmodSync(target, 0);
+  try {
+    await run();
+  } finally {
+    chmodSync(target, restore);
+  }
 }
 
 test("a legacy exam ledger moves into data and stays there", (t) => {
@@ -38,4 +75,66 @@ test("a legacy exam ledger moves into data and stays there", (t) => {
   migrateLedger(both);
   assert.equal(readFileSync(ledgerFile(both), "utf8"), KEPT);
   assert.equal(readFileSync(legacyLedgerFile(both), "utf8"), MOVED);
+});
+
+test("a missing exam ledger is an empty ledger", async (t) => {
+  const root = tempRoot(t);
+  const found = readLedger(root);
+  assert.equal(found.error, undefined);
+  assert.deepEqual(found.ledger, emptyLedger());
+  const saved = await updateLedger({ action: "host", ip: "10.10.10.5", note: "dc" }, Date.now(), root);
+  assert.equal(saved.error, undefined);
+  assert.equal(saved.ledger.hosts[0]?.ip, "10.10.10.5");
+});
+
+test("invalid JSON or schema is reported as a corrupt ledger", async (t) => {
+  const root = tempRoot(t);
+  writeLedger(root, "{not json");
+  const broken = readLedger(root);
+  assert.equal(broken.error, LEDGER_CORRUPT);
+  const refused = await updateLedger({ action: "host", ip: "10.10.10.5", note: "dc" }, Date.now(), root);
+  assert.equal(refused.error, LEDGER_CORRUPT);
+
+  writeLedger(root, '{"on":true}');
+  const schema = readLedger(root);
+  assert.equal(schema.error, LEDGER_CORRUPT);
+  const still = await updateLedger({ action: "host", ip: "10.10.10.5", note: "dc" }, Date.now(), root);
+  assert.equal(still.error, LEDGER_CORRUPT);
+});
+
+test("permission errors are distinct from a corrupt ledger", async (t) => {
+  assert.equal(ledgerLoadError({ code: "ENOENT" }), undefined);
+  assert.equal(ledgerLoadError({ code: "EACCES" }), LEDGER_PERMISSION);
+  assert.equal(ledgerLoadError({ code: "EPERM" }), LEDGER_PERMISSION);
+  assert.equal(ledgerLoadError(new SyntaxError("Unexpected token")), LEDGER_CORRUPT);
+
+  if (asRoot()) {
+    t.skip("root can still read a mode 000 ledger");
+    return;
+  }
+
+  const root = tempRoot(t);
+  writeLedger(root, VALID);
+  await withDeniedRead(ledgerFile(root), 0o600, async () => {
+    const found = readLedger(root);
+    assert.equal(found.error, LEDGER_PERMISSION);
+    assert.notEqual(found.error, LEDGER_CORRUPT);
+    const refused = await updateLedger({ action: "host", ip: "10.10.10.5", note: "dc" }, Date.now(), root);
+    assert.equal(refused.error, LEDGER_PERMISSION);
+    const replaced = await updateLedger({ action: "replace", ledger: emptyLedger() }, Date.now(), root);
+    assert.equal(replaced.error, LEDGER_PERMISSION);
+  });
+});
+
+test("an unreadable data directory is a permission error, not corrupt JSON", async (t) => {
+  if (asRoot()) {
+    t.skip("root can still read a mode 000 directory");
+    return;
+  }
+  const root = tempRoot(t);
+  writeLedger(root, VALID);
+  await withDeniedRead(path.join(root, "data"), 0o700, () => {
+    const found = readLedger(root);
+    assert.equal(found.error, LEDGER_PERMISSION);
+  });
 });
