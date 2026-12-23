@@ -25,7 +25,9 @@ import { getExam, getExamServer, subscribeExam } from "@/lib/exam-lock";
 import { previewPathPrefix } from "@/lib/preview-path-prefix";
 import { clearJobs, clearRunsAndLoot, getJobs, getJobsServer, subscribeJobs, syncJobs } from "@/lib/live-jobs";
 import { CardBackupBar } from "@/components/card-backup-bar";
-import { CardEditForm, EditCardButton, EditedPill } from "@/components/card-edit-controls";
+import { CardEditForm, CustomPill, EditCardButton, EditedPill } from "@/components/card-edit-controls";
+import { AddCustomCardPanel, CustomCardForm } from "@/components/custom-card-form";
+import { InCardChecks } from "@/components/in-card-checks";
 import { useCardEditor } from "@/components/use-card-editor";
 import {
   cardKey,
@@ -38,7 +40,23 @@ import {
   subscribeCardEdits,
   techniqueFields,
   type CardOverride,
+  type CardText,
 } from "@/lib/card-edits";
+import {
+  checksFor,
+  customCardSearchText,
+  customCardToInput,
+  deleteCustomCard,
+  getCustomCards,
+  getCustomCardsServer,
+  inCardChecksSearchText,
+  isCustomCardSection,
+  matchesDeskQuery,
+  saveCustomCard,
+  subscribeCustomCards,
+  type CustomCard,
+  type InCardCheck,
+} from "@/lib/custom-cards";
 
 const WHY: Record<string, string> = { ...BASE_WHY, ...SERVICE_WHY, ...API_WHY };
 
@@ -166,12 +184,21 @@ function queryWords(value: string): string[] {
   return value.trim().toLowerCase().split(/\s+/).filter(Boolean);
 }
 
-/** Every word must match. Another word narrows the list. */
-function matchesAll(blob: string, value: string): boolean {
-  const words = queryWords(value);
-  if (words.length === 0) return false;
-  const hay = blob.toLowerCase();
-  return words.every((word) => hay.includes(word));
+function customAsTechnique(card: CustomCard): Technique {
+  return {
+    id: card.id,
+    section: card.section,
+    title: card.title,
+    look: card.look,
+    cmd: card.cmd,
+    alive: card.alive,
+    dead: card.dead,
+    next: card.next,
+  };
+}
+
+function showAddCard(section: string): boolean {
+  return section === "All" || section === "Scripts" || isCustomCardSection(section);
 }
 
 type SearchHit = {
@@ -238,6 +265,7 @@ export function MethodDesk() {
   const [openSource, setOpenSource] = useState<string | null>(null);
   const exam = useSyncExternalStore(subscribeExam, getExam, getExamServer);
   const edits = useSyncExternalStore(subscribeCardEdits, getCardEdits, getCardEditsServer);
+  const custom = useSyncExternalStore(subscribeCustomCards, getCustomCards, getCustomCardsServer);
   const [openCard, setOpenCard] = useState<string | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmRuns, setConfirmRuns] = useState(false);
@@ -262,11 +290,14 @@ export function MethodDesk() {
     const card = new URLSearchParams(window.location.search).get("card");
     if (!card) return;
     const item = TECHNIQUES.find((technique) => technique.id === card);
-    if (!item) return;
+    const script = LAB_SCRIPTS.find((entry) => entry.id === card);
+    const extra = getCustomCards().cards.find((entry) => entry.id === card);
+    const sectionName = item?.section ?? (script ? "Scripts" : extra?.section);
+    if (!sectionName) return;
     setQuery("");
     setOpenOnly(false);
-    setSection(item.section);
-    setOpenCard(item.id);
+    setSection(sectionName);
+    setOpenCard(card);
   }, []);
 
   useEffect(() => {
@@ -283,8 +314,19 @@ export function MethodDesk() {
     const map = new Map<string, number>();
     for (const s of SECTIONS) map.set(s, 0);
     for (const t of TECHNIQUES) map.set(t.section, (map.get(t.section) ?? 0) + 1);
+    for (const card of custom.cards) {
+      if (card.section === "Scripts") continue;
+      map.set(card.section, (map.get(card.section) ?? 0) + 1);
+    }
     return map;
-  }, []);
+  }, [custom.cards]);
+
+  const customScriptCount = useMemo(
+    () => custom.cards.filter((card) => card.section === "Scripts").length,
+    [custom.cards],
+  );
+
+  const allCount = TECHNIQUES.length + custom.cards.filter((card) => card.section !== "Scripts").length;
 
   const visibleScripts = useMemo(() => {
     return LAB_SCRIPTS.filter((s) => {
@@ -301,6 +343,21 @@ export function MethodDesk() {
       return true;
     });
   }, [section, openOnly, done]);
+
+  const visibleCustom = useMemo(() => {
+    return custom.cards.filter((card) => {
+      if (section === "Builders" || section === "Uploads" || section === "Notes" || section === "Nmap" || section === "Runs" || section === "Loot") {
+        return false;
+      }
+      if (section === "All") {
+        if (card.section === "Scripts") return false;
+      } else if (card.section !== section) {
+        return false;
+      }
+      if (openOnly && done.has(card.id)) return false;
+      return true;
+    });
+  }, [custom.cards, section, openOnly, done]);
 
   function toggle(id: string) {
     setDone((prev) => {
@@ -424,12 +481,12 @@ export function MethodDesk() {
     if (!q) return [];
     const found: SearchHit[] = [];
     for (const place of PLACES) {
-      if (matchesAll(`${place.label} ${place.blob}`, q)) found.push(place);
+      if (matchesDeskQuery(`${place.label} ${place.blob}`, q)) found.push(place);
     }
     for (const item of TECHNIQUES) {
       const view = mergeCard(techniqueFields(item, WHY[item.id] ?? ""), edits[cardKey("method", item.id)]);
-      const blob = cardSearchText(item.section, view);
-      if (!matchesAll(blob, q)) continue;
+      const blob = `${cardSearchText(item.section, view)} ${inCardChecksSearchText(checksFor(custom, item.id))}`;
+      if (!matchesDeskQuery(blob, q)) continue;
       found.push({ key: `card-${item.id}`, label: view.title, section: item.section, anchor: `card-${item.id}`, blob, cardId: item.id });
     }
     for (const item of LAB_SCRIPTS) {
@@ -437,13 +494,25 @@ export function MethodDesk() {
         techniqueFields({ ...item, cmd: item.run }, WHY[item.id] ?? ""),
         edits[cardKey("method", item.id)],
       );
-      const blob = cardSearchText("Scripts", view);
-      if (!matchesAll(blob, q)) continue;
+      const blob = `${cardSearchText("Scripts", view)} ${inCardChecksSearchText(checksFor(custom, item.id))}`;
+      if (!matchesDeskQuery(blob, q)) continue;
       found.push({ key: `script-${item.id}`, label: view.title, section: "Scripts", anchor: `script-${item.id}`, blob, cardId: item.id });
+    }
+    for (const card of custom.cards) {
+      const blob = customCardSearchText(card, checksFor(custom, card.id));
+      if (!matchesDeskQuery(blob, q)) continue;
+      found.push({
+        key: `card-${card.id}`,
+        label: card.title,
+        section: card.section,
+        anchor: `card-${card.id}`,
+        blob,
+        cardId: card.id,
+      });
     }
     found.sort((a, b) => hitScore(b.label, q) - hitScore(a.label, q));
     return found;
-  }, [query, edits]);
+  }, [query, edits, custom]);
 
   function openSearch(hit: SearchHit) {
     setQuery("");
@@ -454,9 +523,10 @@ export function MethodDesk() {
     if (hit.cardId) setOpenCard(hit.cardId);
     setJump({ anchor: hit.anchor, n: Date.now() });
   }
-  const total = TECHNIQUES.length + LAB_SCRIPTS.length;
-  const marked = [...TECHNIQUES, ...LAB_SCRIPTS].filter((t) => done.has(t.id)).length;
-  const unsureCount = [...TECHNIQUES, ...LAB_SCRIPTS].filter((t) => unsure.has(t.id)).length;
+  const tracked = [...TECHNIQUES, ...LAB_SCRIPTS, ...custom.cards];
+  const total = tracked.length;
+  const marked = tracked.filter((t) => done.has(t.id)).length;
+  const unsureCount = tracked.filter((t) => unsure.has(t.id)).length;
 
   return (
     <div className="relative min-h-screen text-fg">
@@ -604,7 +674,7 @@ export function MethodDesk() {
         <nav className="flex w-full min-w-0 gap-2 overflow-x-auto pb-1 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:flex-col lg:overflow-y-auto lg:pb-0">
           <SectionButton
             label="All"
-            count={TECHNIQUES.length}
+            count={allCount}
             active={section === "All"}
             onClick={() => setSection("All")}
           />
@@ -649,7 +719,7 @@ export function MethodDesk() {
           />
           <SectionButton
             label="Scripts"
-            count={LAB_SCRIPTS.length}
+            count={LAB_SCRIPTS.length + customScriptCount}
             active={section === "Scripts"}
             onClick={() => setSection("Scripts")}
           />
@@ -753,6 +823,9 @@ export function MethodDesk() {
               onCopy={() => copy(s.id, s.source)}
               onDownload={() => download(s.file, s.source)}
               onToggleSource={() => setOpenSource((id) => (id === s.id ? null : s.id))}
+              checks={checksFor(custom, s.id)}
+              copiedCheck={copied}
+              onCopyCheck={copy}
             />
           ))}
           {section !== "Scripts" &&
@@ -777,8 +850,65 @@ export function MethodDesk() {
                 }
                 links={CARD_LINKS[t.id] ?? []}
                 onJump={jumpTo}
+                checks={checksFor(custom, t.id)}
+                copiedCheck={copied}
+                onCopyCheck={copy}
               />
             ))}
+          {visibleCustom.map((card) => (
+            <Card
+              key={card.id}
+              item={customAsTechnique(card)}
+              why={card.why}
+              override={undefined}
+              custom
+              open={openCard === card.id}
+              checked={done.has(card.id)}
+              unsure={unsure.has(card.id)}
+              copied={copied === card.id}
+              onOpen={() => setOpenCard((id) => (id === card.id ? null : card.id))}
+              onToggle={() => toggle(card.id)}
+              onUnsure={() => toggleUnsure(card.id)}
+              onCopy={() => copy(card.id, card.cmd)}
+              links={[]}
+              onJump={jumpTo}
+              checks={checksFor(custom, card.id)}
+              copiedCheck={copied}
+              onCopyCheck={copy}
+              onMoved={(nextSection) => {
+                setSection(nextSection);
+                setOpenCard(card.id);
+              }}
+              onDelete={() => {
+                deleteCustomCard(card.id);
+                setDone((prev) => {
+                  if (!prev.has(card.id)) return prev;
+                  const next = new Set(prev);
+                  next.delete(card.id);
+                  return next;
+                });
+                setUnsure((prev) => {
+                  if (!prev.has(card.id)) return prev;
+                  const next = new Set(prev);
+                  next.delete(card.id);
+                  return next;
+                });
+                setOpenCard((id) => (id === card.id ? null : id));
+              }}
+            />
+          ))}
+          {showAddCard(section) ? (
+            <AddCustomCardPanel
+              key={section}
+              section={section}
+              onCreated={(id, cardSection) => {
+                setQuery("");
+                setOpenOnly(false);
+                setSection(cardSection);
+                setOpenCard(id);
+              }}
+            />
+          ) : null}
         </main>
       </div>
       </div>
@@ -801,6 +931,9 @@ function ScriptCard({
   onCopy,
   onDownload,
   onToggleSource,
+  checks,
+  copiedCheck,
+  onCopyCheck,
 }: {
   item: LabScript;
   why: string;
@@ -816,6 +949,9 @@ function ScriptCard({
   onCopy: () => void;
   onDownload: () => void;
   onToggleSource: () => void;
+  checks: InCardCheck[];
+  copiedCheck: string | null;
+  onCopyCheck: (id: string, text: string) => void;
 }) {
   const factory = useMemo(() => techniqueFields({ ...item, cmd: item.run }, why), [item, why]);
   const editor = useCardEditor(
@@ -977,6 +1113,7 @@ function ScriptCard({
             {item.source}
           </pre>
         ) : null}
+        <InCardChecks parentId={item.id} checks={checks} copied={copiedCheck} onCopy={onCopyCheck} />
         </>
         )}
       </div>
@@ -1017,6 +1154,7 @@ function Card({
   item,
   why,
   override,
+  custom = false,
   open,
   checked,
   unsure,
@@ -1027,10 +1165,16 @@ function Card({
   onCopy,
   links,
   onJump,
+  checks,
+  copiedCheck,
+  onCopyCheck,
+  onDelete,
+  onMoved,
 }: {
   item: Technique;
   why: string;
   override: CardOverride | undefined;
+  custom?: boolean;
   open: boolean;
   checked: boolean;
   unsure: boolean;
@@ -1041,14 +1185,29 @@ function Card({
   onCopy: () => void;
   links: DeskLink[];
   onJump: (link: DeskLink) => void;
+  checks: InCardCheck[];
+  copiedCheck: string | null;
+  onCopyCheck: (id: string, text: string) => void;
+  onDelete?: () => void;
+  onMoved?: (section: string) => void;
 }) {
   const factory = useMemo(() => techniqueFields(item, why), [item, why]);
   const editor = useCardEditor(
     factory,
     override,
-    (draft) => saveCard(cardKey("method", item.id), factory, draft),
-    () => resetCard(cardKey("method", item.id)),
+    (draft: CardText) => {
+      if (custom) {
+        saveCustomCard(item.id, { ...draft, section: item.section });
+        return;
+      }
+      saveCard(cardKey("method", item.id), factory, draft);
+    },
+    () => {
+      if (!custom) resetCard(cardKey("method", item.id));
+    },
   );
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [customError, setCustomError] = useState("");
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
     if (open) ref.current?.scrollIntoView({ block: "nearest" });
@@ -1070,6 +1229,7 @@ function Card({
             <span className="block font-mono text-xs text-primary">{item.section}</span>
             <span className="flex flex-wrap items-center gap-2 text-lg font-semibold text-fg">
               <span>{editor.view.title}</span>
+              {custom ? <CustomPill /> : null}
               {editor.edited ? <EditedPill /> : null}
             </span>
             {open ? null : <span className="mt-1 line-clamp-2 block text-sm text-muted">{editor.view.look}</span>}
@@ -1091,10 +1251,39 @@ function Card({
               <EditCardButton
                 onClick={() => {
                   editor.begin();
+                  setConfirmDelete(false);
+                  setCustomError("");
                   if (!open) onOpen();
                 }}
               />
             )}
+            {custom && onDelete && !editor.editing ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!confirmDelete) {
+                      setConfirmDelete(true);
+                      return;
+                    }
+                    onDelete();
+                    setConfirmDelete(false);
+                  }}
+                  className="inline-flex min-h-11 items-center rounded-lg border border-border bg-bg px-3 text-sm text-muted"
+                >
+                  {confirmDelete ? "Confirm delete" : "Delete card"}
+                </button>
+                {confirmDelete ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="inline-flex min-h-11 items-center rounded-lg border border-border bg-bg px-3 text-sm text-muted"
+                  >
+                    Cancel
+                  </button>
+                ) : null}
+              </>
+            ) : null}
             <button
               type="button"
               onClick={onToggle}
@@ -1130,13 +1319,46 @@ function Card({
       {open ? (
       <div className="flex flex-col gap-4 border-t border-border px-4 py-4">
         {editor.editing ? (
-          <CardEditForm
-            draft={editor.draft}
-            onChange={editor.setField}
-            onSave={editor.save}
-            onCancel={editor.cancel}
-            onReset={editor.reset}
-          />
+          custom ? (
+            <>
+              <CustomCardForm
+                initial={customCardToInput({
+                  id: item.id,
+                  section: isCustomCardSection(item.section) ? item.section : "Exam",
+                  title: editor.draft.title,
+                  look: editor.draft.look,
+                  cmd: editor.draft.cmd,
+                  why: editor.draft.why,
+                  alive: editor.draft.alive,
+                  dead: editor.draft.dead,
+                  next: editor.draft.next,
+                })}
+                showSection
+                saveLabel="Save"
+                onCancel={editor.cancel}
+                onSave={(input) => {
+                  const error = saveCustomCard(item.id, input);
+                  if (error) {
+                    setCustomError(error);
+                    return error;
+                  }
+                  editor.cancel();
+                  setCustomError("");
+                  if (input.section !== item.section) onMoved?.(input.section);
+                  return null;
+                }}
+              />
+              {customError ? <p className="text-sm text-dead">{customError}</p> : null}
+            </>
+          ) : (
+            <CardEditForm
+              draft={editor.draft}
+              onChange={editor.setField}
+              onSave={editor.save}
+              onCancel={editor.cancel}
+              onReset={editor.reset}
+            />
+          )
         ) : (
         <>
         <Block label="What this check is" body={editor.view.look} />
@@ -1174,6 +1396,7 @@ function Card({
           </div>
         </div>
         <Block label="Next" body={editor.view.next} />
+        <InCardChecks parentId={item.id} checks={checks} copied={copiedCheck} onCopy={onCopyCheck} />
         </>
         )}
       </div>

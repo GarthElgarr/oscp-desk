@@ -21,4 +21,4 @@ Open http://127.0.0.1:81
 
 Run it as root. UDP and SYN scans, and the install button, need it. On Kali, that button adds the tools the Run buttons call. Those commands run on that machine only.
 
-Marks, notes, the report, and your picture stay in the browser. They are not in this repo. Put transfer files in the uploads folder on the machine, not in git. Do not commit exam flags, target addresses, or notes from a real engagement.
+Marks, notes, the report, your picture, custom cards, and extra checks inside a card stay in the browser. They are not in this repo. Put transfer files in the uploads folder on the machine, not in git. Do not commit exam flags, target addresses, or notes from a real engagement.

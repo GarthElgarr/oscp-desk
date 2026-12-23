@@ -18,6 +18,14 @@ export function EditedPill() {
   );
 }
 
+export function CustomPill() {
+  return (
+    <span className="inline-flex items-center rounded-full border border-border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wide text-muted">
+      Custom
+    </span>
+  );
+}
+
 export function EditCardButton({ onClick }: { onClick: () => void }) {
   return (
     <button
@@ -36,12 +44,14 @@ export function CardEditForm({
   onSave,
   onCancel,
   onReset,
+  hideReset = false,
 }: {
   draft: CardText;
   onChange: (field: CardField, value: string) => void;
   onSave: () => void;
   onCancel: () => void;
   onReset: () => void;
+  hideReset?: boolean;
 }) {
   return (
     <form
@@ -90,13 +100,15 @@ export function CardEditForm({
         >
           Cancel
         </button>
-        <button
-          type="button"
-          onClick={onReset}
-          className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted"
-        >
-          Reset to factory
-        </button>
+        {hideReset ? null : (
+          <button
+            type="button"
+            onClick={onReset}
+            className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-muted"
+          >
+            Reset to factory
+          </button>
+        )}
       </div>
     </form>
   );
