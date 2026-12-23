@@ -29,6 +29,7 @@ import { previewPathPrefix } from "@/lib/preview-path-prefix";
 import { clearJobs, clearRunsAndLoot, getJobs, getJobsServer, subscribeJobs, syncJobs } from "@/lib/live-jobs";
 import { CardBackupBar } from "@/components/card-backup-bar";
 import { DESK_BACKUP_EVENT } from "@/lib/desk-backup";
+import { NEW_BOX_EVENT } from "@/lib/new-box";
 import { CardEditForm, CustomPill, EditCardButton, EditedPill } from "@/components/card-edit-controls";
 import { CardColorBar, CardColorDot, ColorCardButton } from "@/components/card-color-controls";
 import { cardHeaderStyle, cardPaintStyle } from "@/lib/card-color";
@@ -349,7 +350,11 @@ export function MethodDesk() {
       setUnsure(loadIds(UNSURE_STORE));
     }
     window.addEventListener(DESK_BACKUP_EVENT, onRestore);
-    return () => window.removeEventListener(DESK_BACKUP_EVENT, onRestore);
+    window.addEventListener(NEW_BOX_EVENT, onRestore);
+    return () => {
+      window.removeEventListener(DESK_BACKUP_EVENT, onRestore);
+      window.removeEventListener(NEW_BOX_EVENT, onRestore);
+    };
   }, []);
 
   useEffect(() => {
