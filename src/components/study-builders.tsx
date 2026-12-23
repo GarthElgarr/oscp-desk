@@ -13,7 +13,7 @@ import { getGlobals, getGlobalsServer, subscribeGlobals } from "@/lib/desk-globa
 import { DESK_BACKUP_EVENT } from "@/lib/desk-backup";
 import { AD_HOUR_KEY } from "@/lib/desk-ticks";
 import { lootPull } from "@/lib/loot";
-import { smbEnumPlan, type SmbAuth, type SmbTool } from "@/lib/smb-enum-plan";
+import { SMBCLIENT_PRESETS, smbEnumPlan, type SmbAuth, type SmbClientAction, type SmbMapAction, type SmbTool } from "@/lib/smb-enum-plan";
 import { sqliPlan, type SqliStep } from "@/lib/sqli-plan";
 import { useGlobalField } from "@/lib/use-global-field";
 
@@ -98,6 +98,51 @@ export function DirBuilder() {
   );
 }
 
+const SMB_TOOLS: { id: SmbTool; label: string }[] = [
+  { id: "enum4linux-ng", label: "enum4linux-ng" },
+  { id: "smbclient", label: "smbclient" },
+  { id: "smbmap", label: "smbmap" },
+  { id: "rpcclient", label: "rpcclient" },
+];
+
+const SMBCLIENT_ACTIONS: { id: SmbClientAction; label: string }[] = [
+  { id: "list", label: "List shares" },
+  { id: "connect", label: "Connect to share" },
+];
+
+const SMBMAP_ACTIONS: { id: SmbMapAction; label: string }[] = [
+  { id: "shares", label: "List shares" },
+  { id: "list", label: "List directory" },
+  { id: "recurse", label: "Recursive list" },
+  { id: "find", label: "Filename pattern" },
+  { id: "download", label: "Download" },
+  { id: "upload", label: "Upload" },
+];
+
+function ChoiceRow<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: { id: T; label: string }[]; onChange: (id: T) => void }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="font-mono text-xs tracking-wide text-muted">{label}</span>
+      <div className="flex gap-2 overflow-x-auto">
+        {options.map((option) => (
+          <button
+            key={option.id}
+            type="button"
+            aria-pressed={value === option.id}
+            onClick={() => onChange(option.id)}
+            className={
+              "inline-flex min-h-11 shrink-0 items-center rounded-lg border px-3 text-sm " +
+              (value === option.id ? "border-primary bg-raised text-fg" : "border-border bg-bg text-muted")
+            }
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function SmbBuilder() {
   const globals = useSyncExternalStore(subscribeGlobals, getGlobals, getGlobalsServer);
   const exam = useSyncExternalStore(subscribeExam, getExam, getExamServer);
@@ -107,14 +152,68 @@ export function SmbBuilder() {
   const [user, setUser] = useState("");
   const [password, setPassword] = useState("");
   const [share, setShare] = useState("");
-  const plan = smbEnumPlan({ tool, auth, target, user, password, share, examOn: exam.on });
+  const [clientAction, setClientAction] = useState<SmbClientAction>("list");
+  const [mapAction, setMapAction] = useState<SmbMapAction>("shares");
+  const [command, setCommand] = useState("");
+  const [workgroup, setWorkgroup] = useState("");
+  const [port, setPort] = useState("");
+  const [path, setPath] = useState("");
+  const [pattern, setPattern] = useState("*.txt");
+  const [depth, setDepth] = useState("");
+  const [download, setDownload] = useState("");
+  const [upload, setUpload] = useState("");
+  const [uploadDest, setUploadDest] = useState("");
+  const plan = smbEnumPlan({
+    tool,
+    auth,
+    target,
+    user,
+    password,
+    share,
+    examOn: exam.on,
+    action: tool === "smbclient" ? clientAction : tool === "smbmap" ? mapAction : undefined,
+    command: tool === "smbclient" && clientAction === "connect" ? command : undefined,
+    workgroup: tool === "smbclient" ? workgroup : undefined,
+    domain: tool === "smbmap" ? workgroup : undefined,
+    port: tool === "smbclient" || tool === "smbmap" ? port : undefined,
+    path: tool === "smbmap" ? path : undefined,
+    pattern: tool === "smbmap" ? pattern : undefined,
+    depth: tool === "smbmap" ? depth : undefined,
+    download: tool === "smbmap" ? download : undefined,
+    upload: tool === "smbmap" ? upload : undefined,
+    uploadDest: tool === "smbmap" ? uploadDest : undefined,
+  });
+  const showShare =
+    tool === "enum4linux-ng" ||
+    tool === "rpcclient" ||
+    (tool === "smbclient" && clientAction === "connect") ||
+    (tool === "smbmap" && mapAction !== "shares");
   return (
     <div id="builder-smb" className="scroll-mt-4 flex flex-col gap-3">
+      <ChoiceRow label="TOOL" value={tool} options={SMB_TOOLS} onChange={setTool} />
+      {tool === "smbclient" ? <ChoiceRow label="SMBCLIENT" value={clientAction} options={SMBCLIENT_ACTIONS} onChange={setClientAction} /> : null}
+      {tool === "smbmap" ? <ChoiceRow label="SMBMAP" value={mapAction} options={SMBMAP_ACTIONS} onChange={setMapAction} /> : null}
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="TOOL"><select className={control} value={tool} onChange={(e) => setTool(e.target.value as SmbTool)}><option value="enum4linux-ng">enum4linux-ng</option><option value="smbclient">smbclient</option><option value="smbmap">smbmap</option><option value="rpcclient">rpcclient</option></select></Field>
         <Field label="AUTH"><select className={control} value={auth} onChange={(e) => setAuth(e.target.value as SmbAuth)}><option value="null">null</option><option value="guest">guest</option><option value="creds">credentials</option><option value="hash">NT hash</option></select></Field>
         <Field label="TARGET"><input className={control} value={target} onChange={(e) => setTarget(e.target.value)} spellCheck={false} /></Field>
-        <Field label="SHARE"><input className={control} value={share} onChange={(e) => setShare(e.target.value)} placeholder="optional" /></Field>
+        {showShare ? <Field label="SHARE"><input className={control} value={share} onChange={(e) => setShare(e.target.value)} placeholder={tool === "smbclient" || tool === "smbmap" ? "Users" : "optional"} /></Field> : null}
+        {tool === "smbclient" && clientAction === "connect" ? (
+          <Field label="-c COMMAND">
+            <input className={control} value={command} onChange={(e) => setCommand(e.target.value)} placeholder="optional, such as ls" spellCheck={false} />
+          </Field>
+        ) : null}
+        {tool === "smbclient" ? <Field label="WORKGROUP -W"><input className={control} value={workgroup} onChange={(e) => setWorkgroup(e.target.value)} placeholder="optional" spellCheck={false} /></Field> : null}
+        {tool === "smbmap" ? <Field label="DOMAIN -d"><input className={control} value={workgroup} onChange={(e) => setWorkgroup(e.target.value)} placeholder="optional" spellCheck={false} /></Field> : null}
+        {tool === "smbclient" ? <Field label="PORT -p"><input className={control} value={port} onChange={(e) => setPort(e.target.value)} placeholder="445" spellCheck={false} /></Field> : null}
+        {tool === "smbmap" ? <Field label="PORT -P"><input className={control} value={port} onChange={(e) => setPort(e.target.value)} placeholder="445" spellCheck={false} /></Field> : null}
+        {tool === "smbmap" && (mapAction === "list" || mapAction === "recurse" || mapAction === "find" || mapAction === "download" || mapAction === "upload") ? (
+          <Field label="PATH"><input className={control} value={path} onChange={(e) => setPath(e.target.value)} placeholder="optional folder or file" spellCheck={false} /></Field>
+        ) : null}
+        {tool === "smbmap" && mapAction === "recurse" ? <Field label="DEPTH"><input className={control} value={depth} onChange={(e) => setDepth(e.target.value)} placeholder="optional, 1 to 10" /></Field> : null}
+        {tool === "smbmap" && mapAction === "find" ? <Field label="PATTERN -A"><input className={control} value={pattern} onChange={(e) => setPattern(e.target.value)} placeholder="*.txt" spellCheck={false} /></Field> : null}
+        {tool === "smbmap" && mapAction === "download" ? <Field label="DOWNLOAD"><input className={control} value={download} onChange={(e) => setDownload(e.target.value)} placeholder="optional share/file" spellCheck={false} /></Field> : null}
+        {tool === "smbmap" && mapAction === "upload" ? <Field label="LOCAL FILE"><input className={control} value={upload} onChange={(e) => setUpload(e.target.value)} placeholder="notes.txt" spellCheck={false} /></Field> : null}
+        {tool === "smbmap" && mapAction === "upload" ? <Field label="UPLOAD DEST"><input className={control} value={uploadDest} onChange={(e) => setUploadDest(e.target.value)} placeholder="optional share/file" spellCheck={false} /></Field> : null}
         {auth === "creds" || auth === "hash" ? <Field label="USER"><input className={control} value={user} onChange={(e) => setUser(e.target.value)} /></Field> : null}
         {auth === "creds" || auth === "hash" ? <Field label={auth === "hash" ? "NT HASH" : "PASSWORD"}><input className={control} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={auth === "hash" ? "32 hex" : ""} spellCheck={false} /></Field> : null}
         <LootPick
@@ -133,7 +232,21 @@ export function SmbBuilder() {
           }}
         />
       </div>
-      <Shell title="SMB enumeration" blurb="Null, guest, a password, or an NT hash. smbclient and rpcclient take the hash. enum4linux-ng and smbmap take a password." command={"command" in plan ? plan.command : ""} why={"command" in plan ? plan.why : ""} error={"error" in plan ? plan.error : ""} />
+      {tool === "smbclient" && clientAction === "connect" ? (
+        <div className="flex flex-wrap gap-2">
+          {SMBCLIENT_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => setCommand(preset.command)}
+              className="inline-flex min-h-11 items-center rounded-lg border border-border bg-bg px-3 text-sm text-muted"
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+      <Shell title="SMB enumeration" blurb="Null, guest, a password, or an NT hash. smbclient and rpcclient take the hash. enum4linux-ng and smbmap take a password. smbclient lists or opens a share. smbmap lists, walks, finds, downloads, or uploads." command={"command" in plan ? plan.command : ""} why={"command" in plan ? plan.why : ""} error={"error" in plan ? plan.error : ""} />
     </div>
   );
 }
