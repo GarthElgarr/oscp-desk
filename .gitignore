@@ -12,6 +12,7 @@ uploads/*
 scans/*
 !scans/README.txt
 data/exam-ledger.json
+data/exam-ledger.json.bad*
 data/file-host-config.json
 data/pivot-arch.json
 .DS_Store

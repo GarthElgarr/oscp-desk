@@ -208,6 +208,15 @@ test("a restore with exam lock on cannot bring lab metasploit rows", () => {
   assert.equal(accepted.ledger.msf[0]?.host, "10.10.10.5");
 });
 
+test("a successful reset response can name the backup file", () => {
+  const http = examApiBody({ ledger: emptyLedger(), backup: "exam-ledger.json.bad-2026-12-23T22-00-00-000Z" });
+  assert.equal(http.status, 200);
+  assert.equal("backup" in http.json && http.json.backup, "exam-ledger.json.bad-2026-12-23T22-00-00-000Z");
+  const plain = examApiBody({ ledger: emptyLedger() });
+  assert.equal(plain.status, 200);
+  assert.equal("backup" in plain.json, false);
+});
+
 test("backup restore keeps the ledger and appends an audit line", () => {
   const saved = applyLedger(emptyLedger(), { action: "host", ip: "10.10.10.10", flagLocal: true }, NOW).ledger;
   const bad = applyLedger(saved, { action: "replace", ledger: { on: true } }, NOW);

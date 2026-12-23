@@ -14,6 +14,12 @@ export type LedgerRead = {
   error?: string;
 };
 
+export type LedgerWrite = {
+  ledger: ExamLedger;
+  error?: string;
+  backup?: string;
+};
+
 export function ledgerFile(root = process.cwd()): string {
   return path.join(root, "data", "exam-ledger.json");
 }
@@ -71,7 +77,69 @@ function writeLedger(root: string, ledger: ExamLedger) {
   chmodSync(file, 0o600);
 }
 
-function updateNow(action: unknown, now: number, root: string): { ledger: ExamLedger; error?: string } {
+function isReset(action: unknown): boolean {
+  return Boolean(action && typeof action === "object" && (action as { action?: unknown }).action === "reset");
+}
+
+function backupStamp(now: number): string {
+  return new Date(now).toISOString().replace(/[:.]/g, "-");
+}
+
+function unusedBackupPath(file: string, now: number): string {
+  const stamp = backupStamp(now);
+  let dest = `${file}.bad-${stamp}`;
+  let n = 1;
+  while (existsSync(dest)) {
+    dest = `${file}.bad-${stamp}-${n}`;
+    n += 1;
+  }
+  return dest;
+}
+
+function writeError(err: unknown): string {
+  const code = errnoCode(err);
+  return code === "EACCES" || code === "EPERM" ? LEDGER_PERMISSION : LEDGER_WRITE;
+}
+
+/** Move a bad or unwanted ledger aside, then write a fresh empty ledger. */
+function resetNow(now: number, root: string): LedgerWrite {
+  try {
+    migrateLedger(root);
+  } catch (err) {
+    return { ledger: emptyLedger(), error: writeError(err) };
+  }
+  const file = ledgerFile(root);
+  let backupPath: string | undefined;
+  if (existsSync(file)) {
+    backupPath = unusedBackupPath(file, now);
+    try {
+      renameSync(file, backupPath);
+    } catch (err) {
+      return { ledger: emptyLedger(), error: writeError(err) };
+    }
+    try {
+      chmodSync(backupPath, 0o600);
+    } catch {
+      // The backup is already aside. A mode change is extra, not the reset.
+    }
+  }
+  try {
+    writeLedger(root, emptyLedger());
+  } catch (err) {
+    if (backupPath && existsSync(backupPath) && !existsSync(file)) {
+      try {
+        renameSync(backupPath, file);
+      } catch {
+        // The backup stays on disk if the original name cannot be restored.
+      }
+    }
+    return { ledger: emptyLedger(), error: writeError(err) };
+  }
+  return backupPath ? { ledger: emptyLedger(), backup: path.basename(backupPath) } : { ledger: emptyLedger() };
+}
+
+function updateNow(action: unknown, now: number, root: string): LedgerWrite {
+  if (isReset(action)) return resetNow(now, root);
   const found = load(root);
   const replace = Boolean(action && typeof action === "object" && (action as { action?: unknown }).action === "replace");
   if (found.error && (found.error === LEDGER_PERMISSION || !replace)) {
@@ -90,7 +158,7 @@ function updateNow(action: unknown, now: number, root: string): { ledger: ExamLe
   return result;
 }
 
-export function updateLedger(action: unknown, now = Date.now(), root = process.cwd()): Promise<{ ledger: ExamLedger; error?: string }> {
+export function updateLedger(action: unknown, now = Date.now(), root = process.cwd()): Promise<LedgerWrite> {
   const run = queue.then(() => updateNow(action, now, root));
   queue = run.then(
     () => undefined,

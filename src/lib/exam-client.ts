@@ -2,7 +2,7 @@ import { deskFetch } from "./desk-fetch";
 import type { ExamLedger } from "./exam-ledger.ts";
 import { setExam } from "./exam-lock";
 
-export type ExamPost = { ledger: ExamLedger | null; error: string };
+export type ExamPost = { ledger: ExamLedger | null; error: string; backup?: string };
 export type ExamGet = { ledger: ExamLedger | null; error: string };
 
 function isLedger(value: unknown): value is ExamLedger {
@@ -31,6 +31,12 @@ function errorText(res: Response, data: unknown, text: string, fallback: string)
   return fromJson || text.trim().slice(0, 240) || fallback;
 }
 
+function backupName(data: unknown): string | undefined {
+  if (!data || typeof data !== "object") return undefined;
+  const backup = (data as { backup?: unknown }).backup;
+  return typeof backup === "string" && backup ? backup : undefined;
+}
+
 export async function fetchExam(): Promise<ExamGet> {
   try {
     const res = await deskFetch("/api/exam");
@@ -55,7 +61,8 @@ export async function postExam(body: unknown): Promise<ExamPost> {
     const wrapped = data && typeof data === "object" ? (data as { error?: unknown; ledger?: unknown }) : null;
     const ledger = isLedger(data) ? data : isLedger(wrapped?.ledger) ? wrapped.ledger : null;
     if (ledger) adopt(ledger);
-    return { ledger, error: errorText(res, data, text, "The exam ledger refused that.") };
+    const backup = backupName(data) ?? backupName(wrapped);
+    return { ledger, error: errorText(res, data, text, "The exam ledger refused that."), backup };
   } catch {
     return { ledger: null, error: "The exam ledger did not answer." };
   }
