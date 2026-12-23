@@ -2,7 +2,9 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getJobs, getJobsServer, subscribeJobs } from "@/lib/live-jobs";
 import { deskFetch } from "@/lib/desk-fetch";
 import { presentNmapReport } from "@/lib/nmap-report";
+import { OpenPortPills } from "@/components/open-port-pills";
 import { deskCard } from "@/lib/nmap-card";
+import { openPortsFromRows, type PortJump } from "@/lib/nmap-ports";
 import { chooseNmapOutput, pullNmapIntoReport, pullNmapSummary, reportHasNmapScan } from "@/lib/nmap-pull";
 import { blankReport, loadReport, publishReport, saveReport, REPORT_EXTERNAL_EVENT, REPORT_STORE_KEY, type ExamReport } from "@/lib/report-model";
 
@@ -49,7 +51,13 @@ function interesting(port: Port): boolean {
 
 type RowNote = { text: string; bad: boolean };
 
-export function NmapReports({ onOpenCard }: { onOpenCard?: (id: string, section: string) => void }) {
+export function NmapReports({
+  onOpenCard,
+  onJump,
+}: {
+  onOpenCard?: (id: string, section: string) => void;
+  onJump?: (jump: PortJump) => void;
+}) {
   const [hosts, setHosts] = useState<Host[]>([]);
   const [error, setError] = useState("");
   const [label, setLabel] = useState("");
@@ -293,51 +301,58 @@ export function NmapReports({ onOpenCard }: { onOpenCard?: (id: string, section:
                 {ports.length === 0 ? (
                   <p className="px-3 py-3 text-sm text-muted">No open ports in this file.</p>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-sm">
-                      <thead className="font-mono text-xs text-muted">
-                        <tr>
-                          <th className="px-3 py-2 font-normal">Port</th>
-                          <th className="px-3 py-2 font-normal">State</th>
-                          <th className="px-3 py-2 font-normal">Service</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {ports.map((port) => {
-                          const card = deskCard(port.port, port.service);
-                          return (
-                          <tr key={`${port.proto}-${port.port}`} className="border-t border-border align-top">
-                            <td className="px-3 py-2 font-mono text-xs">
-                              {card && onOpenCard ? (
-                                <button type="button" onClick={() => onOpenCard(card.id, card.section)} className="text-primary underline" title={`Open the ${card.title} card`}>
-                                  {port.port}/{port.proto}
-                                </button>
-                              ) : (
-                                `${port.port}/${port.proto}`
-                              )}
-                            </td>
-                            <td className={"px-3 py-2 " + (interesting(port) ? "text-alive" : "text-muted")}>{port.state}</td>
-                            <td className="px-3 py-2">
-                              <p>{[port.service, port.detail].filter(Boolean).join(" ") || "unknown"}</p>
-                              {port.scripts.map((script) => {
-                                const key = `${host.addr}-${port.port}-${script.id}`;
-                                const open = openScript === key;
-                                return (
-                                  <div key={script.id} className="mt-2">
-                                    <button type="button" onClick={() => setOpenScript(open ? null : key)} className="font-mono text-xs text-primary">
-                                      {open ? "Hide" : "Show"} {script.id}
-                                    </button>
-                                    {open ? <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-xs text-muted">{script.output}</pre> : null}
-                                  </div>
-                                );
-                              })}
-                            </td>
+                  <>
+                    {openPortsFromRows(host.ports).length > 0 ? (
+                      <div className="border-b border-border px-3 py-2">
+                        <OpenPortPills ports={openPortsFromRows(host.ports)} onJump={onJump} />
+                      </div>
+                    ) : null}
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead className="font-mono text-xs text-muted">
+                          <tr>
+                            <th className="px-3 py-2 font-normal">Port</th>
+                            <th className="px-3 py-2 font-normal">State</th>
+                            <th className="px-3 py-2 font-normal">Service</th>
                           </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                        </thead>
+                        <tbody>
+                          {ports.map((port) => {
+                            const card = deskCard(port.port, port.service);
+                            return (
+                              <tr key={`${port.proto}-${port.port}`} className="border-t border-border align-top">
+                                <td className="px-3 py-2 font-mono text-xs">
+                                  {card && onOpenCard ? (
+                                    <button type="button" onClick={() => onOpenCard(card.id, card.section)} className="text-primary underline" title={`Open the ${card.title} card`}>
+                                      {port.port}/{port.proto}
+                                    </button>
+                                  ) : (
+                                    `${port.port}/${port.proto}`
+                                  )}
+                                </td>
+                                <td className={"px-3 py-2 " + (interesting(port) ? "text-alive" : "text-muted")}>{port.state}</td>
+                                <td className="px-3 py-2">
+                                  <p>{[port.service, port.detail].filter(Boolean).join(" ") || "unknown"}</p>
+                                  {port.scripts.map((script) => {
+                                    const key = `${host.addr}-${port.port}-${script.id}`;
+                                    const open = openScript === key;
+                                    return (
+                                      <div key={script.id} className="mt-2">
+                                        <button type="button" onClick={() => setOpenScript(open ? null : key)} className="font-mono text-xs text-primary">
+                                          {open ? "Hide" : "Show"} {script.id}
+                                        </button>
+                                        {open ? <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-xs text-muted">{script.output}</pre> : null}
+                                      </div>
+                                    );
+                                  })}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
                 )}
               </section>
             );
