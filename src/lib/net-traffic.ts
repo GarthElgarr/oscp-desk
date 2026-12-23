@@ -177,3 +177,173 @@ export function sparkArea(values: readonly number[], width: number, height: numb
   const base = (height - pad).toFixed(1);
   return `${firstX},${base} ${line} ${lastX},${base}`;
 }
+
+export const NET_TRAFFIC_STYLE_KEY = "oscp-net-traffic-style-v1";
+export const NET_TRAFFIC_STYLES = ["oscilloscope", "spectrum", "gauges", "terminal", "classic"] as const;
+export type NetTrafficStyle = (typeof NET_TRAFFIC_STYLES)[number];
+export const NET_TRAFFIC_STYLE_DEFAULT: NetTrafficStyle = "classic";
+
+export const NET_TRAFFIC_STYLE_LABEL: Record<NetTrafficStyle, string> = {
+  oscilloscope: "Oscilloscope",
+  spectrum: "Spectrum EQ",
+  gauges: "Telemetry Gauges",
+  terminal: "Terminal Pulse",
+  classic: "Kerberos Classic",
+};
+
+export const NET_TRAFFIC_STYLE_SHORT: Record<NetTrafficStyle, string> = {
+  oscilloscope: "Scope",
+  spectrum: "EQ",
+  gauges: "Gauges",
+  terminal: "Term",
+  classic: "Classic",
+};
+
+export type NetTrafficStyleStorage = {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+};
+
+const BLOCK_GLYPHS = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"] as const;
+
+export function isNetTrafficStyle(value: unknown): value is NetTrafficStyle {
+  return typeof value === "string" && (NET_TRAFFIC_STYLES as readonly string[]).includes(value);
+}
+
+export function parseNetTrafficStyle(value: unknown): NetTrafficStyle {
+  if (typeof value !== "string") return NET_TRAFFIC_STYLE_DEFAULT;
+  const trimmed = value.trim().toLowerCase();
+  return isNetTrafficStyle(trimmed) ? trimmed : NET_TRAFFIC_STYLE_DEFAULT;
+}
+
+export function nextNetTrafficStyle(current: NetTrafficStyle): NetTrafficStyle {
+  const index = NET_TRAFFIC_STYLES.indexOf(parseNetTrafficStyle(current));
+  const from = index < 0 ? NET_TRAFFIC_STYLES.indexOf(NET_TRAFFIC_STYLE_DEFAULT) : index;
+  return NET_TRAFFIC_STYLES[(from + 1) % NET_TRAFFIC_STYLES.length]!;
+}
+
+function browserStyleStorage(): NetTrafficStyleStorage | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+export function readNetTrafficStyle(storage: NetTrafficStyleStorage | null = browserStyleStorage()): NetTrafficStyle {
+  if (!storage) return NET_TRAFFIC_STYLE_DEFAULT;
+  try {
+    return parseNetTrafficStyle(storage.getItem(NET_TRAFFIC_STYLE_KEY));
+  } catch {
+    return NET_TRAFFIC_STYLE_DEFAULT;
+  }
+}
+
+export function writeNetTrafficStyle(
+  style: NetTrafficStyle,
+  storage: NetTrafficStyleStorage | null = browserStyleStorage(),
+): NetTrafficStyle {
+  const next = parseNetTrafficStyle(style);
+  if (!storage) return next;
+  try {
+    storage.setItem(NET_TRAFFIC_STYLE_KEY, next);
+  } catch {
+    return next;
+  }
+  return next;
+}
+
+export function cycleNetTrafficStyle(storage: NetTrafficStyleStorage | null = browserStyleStorage()): NetTrafficStyle {
+  return writeNetTrafficStyle(nextNetTrafficStyle(readNetTrafficStyle(storage)), storage);
+}
+
+export function seriesPeak(values: readonly number[]): number {
+  let peak = 0;
+  for (const value of values) {
+    if (Number.isFinite(value) && value > peak) peak = value;
+  }
+  return peak;
+}
+
+export function sharedScale(tx: readonly number[], rx: readonly number[]): number {
+  return Math.max(seriesPeak(tx), seriesPeak(rx), 1);
+}
+
+/** SVG polyline points scaled to a shared ceiling. Empty input yields an empty string. */
+export function sparkPointsScaled(
+  values: readonly number[],
+  width: number,
+  height: number,
+  max: number,
+  pad = 1.5,
+): string {
+  if (values.length === 0) return "";
+  const ceiling = Math.max(max, 1);
+  const innerW = Math.max(width - pad * 2, 1);
+  const innerH = Math.max(height - pad * 2, 1);
+  const step = values.length === 1 ? 0 : innerW / (values.length - 1);
+  return values
+    .map((value, index) => {
+      const x = pad + index * step;
+      const y = pad + innerH - (Math.max(0, value) / ceiling) * innerH;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+}
+
+export function peakHoldCaps(values: readonly number[], hold = 5): number[] {
+  const window = Math.max(1, Math.floor(hold));
+  return values.map((_, index) => {
+    let peak = 0;
+    const start = Math.max(0, index - window + 1);
+    for (let cursor = start; cursor <= index; cursor += 1) {
+      const value = values[cursor] ?? 0;
+      if (Number.isFinite(value) && value > peak) peak = value;
+    }
+    return peak;
+  });
+}
+
+export function blockGlyph(value: number, max: number): string {
+  if (!(max > 0) || !(value > 0) || !Number.isFinite(value)) return BLOCK_GLYPHS[0];
+  const ratio = Math.min(1, value / max);
+  const index = Math.min(BLOCK_GLYPHS.length - 1, Math.max(0, Math.ceil(ratio * BLOCK_GLYPHS.length) - 1));
+  return BLOCK_GLYPHS[index]!;
+}
+
+export function blockHistogram(values: readonly number[], max: number, width = 28): string {
+  const cap = Math.max(1, Math.floor(width));
+  const slice = values.length > cap ? values.slice(values.length - cap) : values;
+  if (slice.length === 0) return BLOCK_GLYPHS[0].repeat(Math.min(cap, 12));
+  return slice.map((value) => blockGlyph(value, max)).join("");
+}
+
+export function eqLitSegments(value: number, max: number, segments: number): number {
+  const count = Math.max(0, Math.floor(segments));
+  if (count === 0 || !(max > 0) || !(value > 0) || !Number.isFinite(value)) return 0;
+  return Math.max(1, Math.min(count, Math.round((Math.min(value, max) / max) * count)));
+}
+
+export function clampRatio(value: number, peak: number): number {
+  if (!(peak > 0) || !Number.isFinite(value) || value <= 0) return 0;
+  return Math.max(0, Math.min(1, value / peak));
+}
+
+export function polarPoint(cx: number, cy: number, radius: number, angleDeg: number): { x: number; y: number } {
+  const rad = (angleDeg * Math.PI) / 180;
+  return { x: cx + radius * Math.cos(rad), y: cy + radius * Math.sin(rad) };
+}
+
+/** SVG arc from startDeg to endDeg, using the shorter sweep when the span is under 360. */
+export function arcPath(cx: number, cy: number, radius: number, startDeg: number, endDeg: number): string {
+  const start = polarPoint(cx, cy, radius, startDeg);
+  const end = polarPoint(cx, cy, radius, endDeg);
+  const span = ((endDeg - startDeg) % 360 + 360) % 360;
+  const large = span > 180 ? 1 : 0;
+  return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${radius} ${radius} 0 ${large} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
+}
+
+export function gaugeValueAngle(ratio: number, startDeg = 150, sweepDeg = 240): number {
+  return startDeg + clampRatio(ratio, 1) * sweepDeg;
+}

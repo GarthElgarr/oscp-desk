@@ -1,8 +1,14 @@
-/** Searchsploit notes, desk globals, rain colour, exam lock, and terminal size. */
+/** Searchsploit notes, desk globals, rain colour, exam lock, terminal size, and NET I/O style. */
 
 import { DESK_GLOBALS_KEY, type DeskGlobals } from "./desk-globals.ts";
 import { EXAM_LOCK_KEY, type ExamLock } from "./exam-lock.ts";
 import { MATRIX_COLOR_KEY } from "./matrix-color.ts";
+import {
+  NET_TRAFFIC_STYLE_DEFAULT,
+  NET_TRAFFIC_STYLE_KEY,
+  parseNetTrafficStyle,
+  type NetTrafficStyle,
+} from "./net-traffic.ts";
 
 export const SEARCH_INTEREST_KEY = "oscp-search-interest-v1";
 export const SEARCH_NOTES_KEY = "oscp-search-notes-v1";
@@ -19,6 +25,7 @@ export type DeskPreferences = {
   deskGlobals: DeskGlobals;
   examLock: ExamLock;
   termBox: TermBoxSize | null;
+  netTrafficStyle: NetTrafficStyle;
 };
 
 export type PrefStorage = {
@@ -52,6 +59,7 @@ export function emptyPreferences(): DeskPreferences {
     deskGlobals: { localIp: "", iface: "", target: "" },
     examLock: { on: true, host: "", startedAt: 0 },
     termBox: null,
+    netTrafficStyle: NET_TRAFFIC_STYLE_DEFAULT,
   };
 }
 
@@ -111,6 +119,7 @@ export function parsePreferences(value: unknown): DeskPreferences | null {
   const exam = parseExamLock(row.examLock);
   if (exam) prefs.examLock = exam;
   if (row.termBox !== undefined) prefs.termBox = parseTermBox(row.termBox);
+  if (row.netTrafficStyle !== undefined) prefs.netTrafficStyle = parseNetTrafficStyle(row.netTrafficStyle);
   return prefs;
 }
 
@@ -135,6 +144,7 @@ export function readPreferences(storage: PrefStorage): DeskPreferences {
     deskGlobals: globals,
     examLock: exam,
     termBox: parseTermBox(readJson(storage, TERM_BOX_KEY)),
+    netTrafficStyle: parseNetTrafficStyle(storage.getItem(NET_TRAFFIC_STYLE_KEY)),
   };
 }
 
@@ -157,6 +167,10 @@ export function writePreferences(storage: PrefStorage, prefs: DeskPreferences, p
     if (prefs.termBox) storage.setItem(TERM_BOX_KEY, JSON.stringify(prefs.termBox));
     else storage.removeItem(TERM_BOX_KEY);
   }
+  if (present.netTrafficStyle) {
+    if (prefs.netTrafficStyle === NET_TRAFFIC_STYLE_DEFAULT) storage.removeItem(NET_TRAFFIC_STYLE_KEY);
+    else storage.setItem(NET_TRAFFIC_STYLE_KEY, prefs.netTrafficStyle);
+  }
 }
 
 export type PreferenceFields = {
@@ -166,6 +180,7 @@ export type PreferenceFields = {
   deskGlobals: boolean;
   examLock: boolean;
   termBox: boolean;
+  netTrafficStyle: boolean;
 };
 
 export function preferenceFields(value: unknown): PreferenceFields {
@@ -177,6 +192,7 @@ export function preferenceFields(value: unknown): PreferenceFields {
     deskGlobals: parseDeskGlobals(row.deskGlobals) !== null,
     examLock: parseExamLock(row.examLock) !== null,
     termBox: row.termBox === null || parseTermBox(row.termBox) !== null,
+    netTrafficStyle: typeof row.netTrafficStyle === "string",
   };
 }
 
@@ -191,6 +207,7 @@ export function preferencesHaveAny(prefs: DeskPreferences): boolean {
     prefs.examLock.on === false ||
     prefs.examLock.host.length > 0 ||
     prefs.examLock.startedAt > 0 ||
-    prefs.termBox !== null
+    prefs.termBox !== null ||
+    prefs.netTrafficStyle !== NET_TRAFFIC_STYLE_DEFAULT
   );
 }
