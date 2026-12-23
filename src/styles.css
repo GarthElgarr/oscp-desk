@@ -322,6 +322,7 @@
   right: 0;
   bottom: 0;
   left: 0;
+  z-index: 10;
   height: 9.25rem;
   pointer-events: none;
 }
@@ -371,32 +372,82 @@
   box-shadow: 0 0 6px color-mix(in srgb, var(--xfer-cyan) 80%, transparent);
 }
 
-.xfer-bars span:nth-child(1) {
-  height: 35%;
+.xfer-live {
+  pointer-events: auto;
+  position: absolute;
+  top: 0.22rem;
+  right: 0.55rem;
+  z-index: 1;
+  min-height: 1.15rem;
+  padding: 0 0.4rem;
+  border: 1px solid color-mix(in srgb, var(--xfer-cyan) 55%, transparent);
+  border-radius: 0.2rem;
+  background: color-mix(in srgb, #041016 70%, transparent);
+  color: var(--xfer-cyan);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  text-transform: uppercase;
 }
 
-.xfer-bars span:nth-child(2) {
-  height: 70%;
+.xfer-readout {
+  padding: 0.28rem 0.45rem 0.3rem;
+  color: var(--xfer-cyan);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-.xfer-bars span:nth-child(3) {
-  height: 48%;
+.xfer-kicker {
+  margin: 0;
+  font-size: 0.58rem;
+  letter-spacing: 0.12em;
+  opacity: 0.8;
 }
 
-.xfer-bars span:nth-child(4) {
-  height: 100%;
+.xfer-value {
+  margin: 0.08rem 0 0;
+  font-size: 1.05rem;
+  line-height: 1.1;
+  text-shadow: 0 0 8px color-mix(in srgb, var(--xfer-cyan) 55%, transparent);
 }
 
-.xfer-bars span:nth-child(5) {
-  height: 58%;
+.xfer-value-sm {
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
 }
 
-.xfer-bars span:nth-child(6) {
-  height: 82%;
+.xfer-sub {
+  margin: 0.08rem 0 0;
+  font-size: 0.62rem;
+  opacity: 0.82;
 }
 
-.xfer-bars span:nth-child(7) {
-  height: 42%;
+.xfer-spark,
+.xfer-meter {
+  display: block;
+  width: 100%;
+  margin-top: 0.28rem;
+}
+
+.xfer-spark {
+  height: 1.15rem;
+  fill: none;
+  stroke: var(--xfer-cyan);
+  stroke-width: 1.25;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--xfer-cyan) 80%, transparent));
+}
+
+.xfer-meter {
+  height: 0.42rem;
+}
+
+.xfer-meter-track {
+  fill: color-mix(in srgb, var(--xfer-cyan) 16%, transparent);
+}
+
+.xfer-meter-fill {
+  fill: var(--xfer-cyan);
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--xfer-cyan) 80%, transparent));
 }
 
 .xfer-win {
@@ -407,6 +458,7 @@
   box-shadow:
     0 0 12px color-mix(in srgb, var(--xfer-cyan) 16%, transparent),
     inset 0 0 16px color-mix(in srgb, var(--xfer-cyan) 8%, transparent);
+  overflow: hidden;
   pointer-events: none;
 }
 

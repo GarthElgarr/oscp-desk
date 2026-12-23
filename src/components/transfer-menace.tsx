@@ -7,7 +7,7 @@ const CORNERS = [
   { place: "xfer-corner-br", d: "M14.5 22.5 H22.5 V14.5 M19.8 22.5 V19.8 M22.5 18.8 H19.8" },
 ] as const;
 
-/** Corner brackets and a static footer grid. Decorative only. */
+/** Corner brackets and scan lines around the transfer card. */
 function HudOverlay() {
   return (
     <div aria-hidden="true" className="xfer-hud pointer-events-none absolute inset-0 z-[11] overflow-hidden rounded-lg">
@@ -17,29 +17,11 @@ function HudOverlay() {
           <path d={corner.d} />
         </svg>
       ))}
-      <div className="xfer-band">
-        <div className="xfer-grid" />
-        <svg className="xfer-wave" viewBox="0 0 640 32" preserveAspectRatio="none">
-          <polyline points="0,18 36,18 52,8 68,26 84,18 140,18 156,6 172,28 188,18 248,18 264,11 280,24 296,18 360,18 376,5 392,27 408,18 472,18 488,10 504,25 520,18 584,18 600,12 616,22 640,18" />
-        </svg>
-        <div className="xfer-bars">
-          <span />
-          <span />
-          <span />
-          <span />
-          <span />
-          <span />
-          <span />
-        </div>
-        <div className="xfer-win xfer-win-a" />
-        <div className="xfer-win xfer-win-b" />
-        <div className="xfer-win xfer-win-c" />
-      </div>
     </div>
   );
 }
 
-/** Static electric frame and HUD chrome around the transfer card. */
+/** Static electric frame around the transfer card. */
 export function TransferMenace({ children }: { children: ReactNode }) {
   return (
     <div className="xfer-menace relative isolate">

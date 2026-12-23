@@ -24,6 +24,7 @@ import { deskFetch } from "@/lib/desk-fetch";
 import { refreshTunnelAddress, useTunnelWatch } from "@/lib/tun0-sync";
 import { useGlobalField } from "@/lib/use-global-field";
 import { TransferMenace } from "@/components/transfer-menace";
+import { UploadsHud } from "@/components/uploads-hud";
 
 const control =
   "min-h-11 w-full rounded-lg border border-border bg-bg px-3 text-sm text-fg outline-none";
@@ -619,6 +620,7 @@ export function UploadsPanel() {
           ) : null}
         </div>
       </article>
+      <UploadsHud />
     </TransferMenace>
   );
 }
