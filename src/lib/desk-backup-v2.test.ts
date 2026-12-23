@@ -67,8 +67,11 @@ import {
   readExamFlags,
   reloadExamFlags,
   setAdProof,
+  setAdProofValue,
   setStandaloneFlag,
+  setStandaloneLocalValue,
   setStandaloneNote,
+  setStandaloneProofValue,
   updateExamFlags,
 } from "./exam-flags.ts";
 import { getExam, reloadExam, setExam } from "./exam-lock.ts";
@@ -573,15 +576,21 @@ test("a v2 backup round-trips the exam flag tracker and a v1 file leaves it alon
   let tracker = setStandaloneFlag(getExamFlags(), 0, "local", true);
   tracker = setStandaloneFlag(tracker, 0, "proof", true);
   tracker = setStandaloneNote(tracker, 1, "standalone-two");
+  tracker = setStandaloneLocalValue(tracker, 0, "00000000000000000000000000000001");
+  tracker = setStandaloneProofValue(tracker, 0, "00000000000000000000000000000002");
   tracker = setAdProof(tracker, "dc", true);
+  tracker = setAdProofValue(tracker, "dc", "00000000000000000000000000000003");
   updateExamFlags(tracker);
   const file = exportDeskBackup(when);
   assert.equal(file.backup.schemaVersion, DESK_BACKUP_SCHEMA);
   assert.equal(file.included.includes("examFlags"), true);
   assert.equal(file.backup.examFlags?.standalones[0]?.local, true);
   assert.equal(file.backup.examFlags?.standalones[0]?.proof, true);
+  assert.equal(file.backup.examFlags?.standalones[0]?.localValue, "00000000000000000000000000000001");
+  assert.equal(file.backup.examFlags?.standalones[0]?.proofValue, "00000000000000000000000000000002");
   assert.equal(file.backup.examFlags?.standalones[1]?.note, "standalone-two");
   assert.equal(file.backup.examFlags?.ad[2]?.proof, true);
+  assert.equal(file.backup.examFlags?.ad[2]?.proofValue, "00000000000000000000000000000003");
   assert.match(backupSavedNote(file.included), /exam flags/);
 
   updateExamFlags(setStandaloneFlag(getExamFlags(), 2, "proof", true));
@@ -593,8 +602,11 @@ test("a v2 backup round-trips the exam flag tracker and a v1 file leaves it alon
   assert.equal(restored.restored.includes("examFlags"), true);
   assert.deepEqual(countExamFlags(getExamFlags()), { standalone: 2, ad: 1, total: 3 });
   assert.equal(getExamFlags().standalones[1]?.note, "standalone-two");
+  assert.equal(getExamFlags().standalones[0]?.localValue, "00000000000000000000000000000001");
+  assert.equal(getExamFlags().standalones[0]?.proofValue, "00000000000000000000000000000002");
   assert.equal(getExamFlags().standalones[2]?.proof, false);
   assert.equal(readExamFlags(localStorage).ad[2]?.proof, true);
+  assert.equal(readExamFlags(localStorage).ad[2]?.proofValue, "00000000000000000000000000000003");
 
   const kept = localStorage.getItem(EXAM_FLAGS_KEY);
   const notes = localStorage.getItem(NOTES_STORE_KEY);
@@ -619,6 +631,32 @@ test("a v2 backup round-trips the exam flag tracker and a v1 file leaves it alon
   assert.equal(v2Restored.ok, true);
   assert.equal(localStorage.getItem(EXAM_FLAGS_KEY), kept);
   assert.equal(getExamFlags().ad[2]?.proof, true);
+});
+
+test("a v2 backup that only has note, local, and proof still restores the exam flag tracker", () => {
+  resetLive();
+  seedDesk();
+  const olderFlags = JSON.stringify({
+    schemaVersion: 2,
+    app: DESK_BACKUP_APP,
+    exportedAt: when.toISOString(),
+    examFlags: {
+      version: 1,
+      standalones: [{ note: "legacy-box", local: true, proof: false }],
+      ad: [{ id: "foothold", note: "legacy-ad", proof: true }],
+    },
+  });
+  const olderRestored = importDeskBackup(olderFlags);
+  assert.equal(olderRestored.ok, true);
+  if (!olderRestored.ok) return;
+  assert.equal(olderRestored.restored.includes("examFlags"), true);
+  assert.equal(getExamFlags().standalones[0]?.note, "legacy-box");
+  assert.equal(getExamFlags().standalones[0]?.local, true);
+  assert.equal(getExamFlags().standalones[0]?.localValue, "");
+  assert.equal(getExamFlags().standalones[0]?.proofValue, "");
+  assert.equal(getExamFlags().ad[0]?.proof, true);
+  assert.equal(getExamFlags().ad[0]?.proofValue, "");
+  assert.deepEqual(countExamFlags(getExamFlags()), { standalone: 1, ad: 1, total: 2 });
 });
 
 test("an invalid exam flag section is skipped and the rest of a v2 file still restores", () => {

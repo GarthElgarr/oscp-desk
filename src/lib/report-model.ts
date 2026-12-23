@@ -421,14 +421,30 @@ export type ReportHostSend = {
   hostname: string;
   localFlagText: string;
   proofFlagText: string;
+  /** Used only when a new host is appended. Ledger sends leave this unset. */
+  kind?: HostReport["kind"];
 };
 
 export type SendHostResult = {
   report: ExamReport;
-  /** skipped: no IP, so the report is unchanged. */
+  /** skipped: no IP and no hostname, so the report is unchanged. */
   outcome: "added" | "updated" | "skipped";
   hostId: string;
 };
+
+function hostMatchIndex(hosts: readonly HostReport[], ip: string, hostname: string): number {
+  if (ip) {
+    const byIp = hosts.findIndex((host) => host.ip.trim() === ip);
+    if (byIp !== -1) return byIp;
+  }
+  if (!hostname) return -1;
+  const needle = hostname.toLowerCase();
+  return hosts.findIndex((host) => {
+    if (host.hostname.trim().toLowerCase() !== needle) return false;
+    const hostIp = host.ip.trim();
+    return !ip || !hostIp || hostIp === ip;
+  });
+}
 
 function unusedHostId(hosts: readonly { id: string }[], requested: string): string {
   const seen = new Set(hosts.map((host) => host.id));
@@ -440,15 +456,14 @@ function unusedHostId(hosts: readonly { id: string }[], requested: string): stri
 }
 
 /**
- * Copy one ledger host into the exam report, matched by IP.
+ * Copy one ledger or tracker host into the exam report, matched by IP or hostname.
  *
  * Ledger ticks (flagLocal / flagProof) are not stored on the report and do not
  * clear a flag. localFlag and proofFlag receive localFlagText and proofFlagText.
- * A non-empty hostname or flag string replaces that field. An empty one does not,
- * so a send cannot blank a value already written. IP is set to the ledger IP.
- * Steps, screenshots, enumeration, foothold, privesc, vulnerability text, OS,
- * REACHED, Complete, and kind stay as they are. A host with no matching IP is
- * appended as a blank standalone.
+ * A non-empty hostname, IP, or flag string replaces that field. An empty one does
+ * not, so a send cannot blank a value already written. Steps, screenshots,
+ * enumeration, foothold, privesc, vulnerability text, OS, REACHED, Complete, and
+ * kind stay as they are. A host with no matching IP or hostname is appended.
  */
 export function sendHostToReport(
   report: ExamReport,
@@ -456,14 +471,14 @@ export function sendHostToReport(
   id: string,
 ): SendHostResult {
   const ip = source.ip.trim();
-  if (!ip) return { report, outcome: "skipped", hostId: "" };
   const hostname = source.hostname.trim();
+  if (!ip && !hostname) return { report, outcome: "skipped", hostId: "" };
   const localFlag = source.localFlagText.trim();
   const proofFlag = source.proofFlagText.trim();
-  const index = report.hosts.findIndex((host) => host.ip.trim() === ip);
+  const index = hostMatchIndex(report.hosts, ip, hostname);
   if (index === -1) {
     const hostId = unusedHostId(report.hosts, id);
-    const host = hostTemplate("standalone", hostId);
+    const host = hostTemplate(source.kind === "ad" ? "ad" : "standalone", hostId);
     host.ip = ip;
     host.hostname = hostname;
     host.localFlag = localFlag;
@@ -473,7 +488,7 @@ export function sendHostToReport(
   const current = report.hosts[index];
   const next: HostReport = {
     ...current,
-    ip,
+    ip: ip || current.ip,
     hostname: hostname || current.hostname,
     localFlag: localFlag || current.localFlag,
     proofFlag: proofFlag || current.proofFlag,

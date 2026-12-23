@@ -1,5 +1,16 @@
 /** Compact OSCP exam flag tracker. Flags only, not a score bar. */
 
+import {
+  blankReport,
+  loadReport,
+  publishReport,
+  sendHostToReport,
+  type ExamReport,
+  type ReportHostSend,
+  type SendHostResult,
+} from "./report-model.ts";
+import { strictIpv4 } from "./scope-target.ts";
+
 export const EXAM_FLAGS_KEY = "oscp-desk-exam-flags-v1";
 
 export const STANDALONE_COUNT = 3;
@@ -20,12 +31,15 @@ export type StandaloneFlags = {
   note: string;
   local: boolean;
   proof: boolean;
+  localValue: string;
+  proofValue: string;
 };
 
 export type AdFlags = {
   id: AdMachineId;
   note: string;
   proof: boolean;
+  proofValue: string;
 };
 
 export type ExamFlagTracker = {
@@ -47,13 +61,14 @@ export type FlagStorage = {
 };
 
 const NOTE_CAP = 64;
-const EMPTY_STANDALONE: StandaloneFlags = { note: "", local: false, proof: false };
+const FLAG_CAP = 128;
+const EMPTY_STANDALONE: StandaloneFlags = { note: "", local: false, proof: false, localValue: "", proofValue: "" };
 
 function emptyAd(): [AdFlags, AdFlags, AdFlags] {
   return [
-    { id: "foothold", note: "", proof: false },
-    { id: "ms01", note: "", proof: false },
-    { id: "dc", note: "", proof: false },
+    { id: "foothold", note: "", proof: false, proofValue: "" },
+    { id: "ms01", note: "", proof: false, proofValue: "" },
+    { id: "dc", note: "", proof: false, proofValue: "" },
   ];
 }
 
@@ -81,23 +96,41 @@ function asBool(value: unknown): boolean {
   return value === true;
 }
 
+function cleanFlag(value: unknown): string {
+  if (typeof value !== "string") return "";
+  let out = "";
+  for (const ch of value) {
+    const code = ch.charCodeAt(0);
+    if (code < 32 || code === 127 || ch === " ") continue;
+    out += ch;
+    if (out.length >= FLAG_CAP) break;
+  }
+  return out;
+}
+
 function asStandalone(value: unknown): StandaloneFlags {
   if (!value || typeof value !== "object" || Array.isArray(value)) return { ...EMPTY_STANDALONE };
   const row = value as Record<string, unknown>;
+  const localValue = cleanFlag(row.localValue);
+  const proofValue = cleanFlag(row.proofValue);
   return {
     note: cleanNote(row.note),
-    local: asBool(row.local),
-    proof: asBool(row.proof),
+    local: asBool(row.local) || localValue.length > 0,
+    proof: asBool(row.proof) || proofValue.length > 0,
+    localValue,
+    proofValue,
   };
 }
 
 function asAd(id: AdMachineId, value: unknown): AdFlags {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return { id, note: "", proof: false };
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { id, note: "", proof: false, proofValue: "" };
   const row = value as Record<string, unknown>;
+  const proofValue = cleanFlag(row.proofValue);
   return {
     id,
     note: cleanNote(row.note),
-    proof: asBool(row.proof),
+    proof: asBool(row.proof) || proofValue.length > 0,
+    proofValue,
   };
 }
 
@@ -159,8 +192,9 @@ export function writeExamFlags(storage: FlagStorage, tracker: ExamFlagTracker): 
 
 export function examFlagsHaveAny(tracker: ExamFlagTracker): boolean {
   return (
-    tracker.standalones.some((row) => row.local || row.proof || row.note.length > 0) ||
-    tracker.ad.some((row) => row.proof || row.note.length > 0)
+    tracker.standalones.some(
+      (row) => row.local || row.proof || row.note.length > 0 || row.localValue.length > 0 || row.proofValue.length > 0,
+    ) || tracker.ad.some((row) => row.proof || row.note.length > 0 || row.proofValue.length > 0)
   );
 }
 
@@ -207,6 +241,127 @@ export function setAdProof(tracker: ExamFlagTracker, id: AdMachineId, proof: boo
 export function setAdNote(tracker: ExamFlagTracker, id: AdMachineId, note: string): ExamFlagTracker {
   const ad = tracker.ad.map((row) => (row.id === id ? { ...row, note: cleanNote(note) } : row)) as ExamFlagTracker["ad"];
   return { ...tracker, ad };
+}
+
+export function setStandaloneLocalValue(tracker: ExamFlagTracker, index: 0 | 1 | 2, value: string): ExamFlagTracker {
+  const localValue = cleanFlag(value);
+  const standalones = tracker.standalones.map((row, i) =>
+    i === index ? { ...row, localValue, local: localValue.length > 0 ? true : row.local } : row,
+  ) as ExamFlagTracker["standalones"];
+  return { ...tracker, standalones };
+}
+
+export function setStandaloneProofValue(tracker: ExamFlagTracker, index: 0 | 1 | 2, value: string): ExamFlagTracker {
+  const proofValue = cleanFlag(value);
+  const standalones = tracker.standalones.map((row, i) =>
+    i === index ? { ...row, proofValue, proof: proofValue.length > 0 ? true : row.proof } : row,
+  ) as ExamFlagTracker["standalones"];
+  return { ...tracker, standalones };
+}
+
+export function setAdProofValue(tracker: ExamFlagTracker, id: AdMachineId, value: string): ExamFlagTracker {
+  const proofValue = cleanFlag(value);
+  const ad = tracker.ad.map((row) =>
+    row.id === id ? { ...row, proofValue, proof: proofValue.length > 0 ? true : row.proof } : row,
+  ) as ExamFlagTracker["ad"];
+  return { ...tracker, ad };
+}
+
+/** Split a tracker note into the report IP or hostname field. */
+export function noteAsReportHost(note: string): { ip: string; hostname: string } {
+  const text = note.trim();
+  if (!text) return { ip: "", hostname: "" };
+  const ip = strictIpv4(text);
+  if (ip) return { ip, hostname: "" };
+  return { ip: "", hostname: text };
+}
+
+export function standaloneReportSend(row: StandaloneFlags): ReportHostSend {
+  const host = noteAsReportHost(row.note);
+  return {
+    ip: host.ip,
+    hostname: host.hostname,
+    localFlagText: row.localValue,
+    proofFlagText: row.proofValue,
+    kind: "standalone",
+  };
+}
+
+export function adReportSend(row: AdFlags): ReportHostSend {
+  const host = noteAsReportHost(row.note);
+  return {
+    ip: host.ip,
+    hostname: host.hostname,
+    localFlagText: "",
+    proofFlagText: row.proofValue,
+    kind: "ad",
+  };
+}
+
+export type ExamFlagPullResult = {
+  report: ExamReport;
+  pulled: number;
+  skipped: number;
+};
+
+function applySend(report: ExamReport, source: ReportHostSend, id: string): { report: ExamReport; sent: SendHostResult } {
+  const sent = sendHostToReport(report, source, id);
+  return { report: sent.report, sent };
+}
+
+/** Copy one tracker row into the report. Empty notes are skipped. Write-ups stay. */
+export function pullStandaloneIntoReport(report: ExamReport, tracker: ExamFlagTracker, index: 0 | 1 | 2): ExamFlagPullResult {
+  const row = tracker.standalones[index];
+  const { report: next, sent } = applySend(report, standaloneReportSend(row), `standalone-${index + 1}`);
+  if (sent.outcome === "skipped") return { report, pulled: 0, skipped: 1 };
+  return { report: next, pulled: 1, skipped: 0 };
+}
+
+export function pullAdIntoReport(report: ExamReport, tracker: ExamFlagTracker, id: AdMachineId): ExamFlagPullResult {
+  const row = tracker.ad.find((item) => item.id === id) ?? { id, note: "", proof: false, proofValue: "" };
+  const slot = id === "foothold" ? "ad-1" : id === "ms01" ? "ad-2" : "ad-3";
+  const { report: next, sent } = applySend(report, adReportSend(row), slot);
+  if (sent.outcome === "skipped") return { report, pulled: 0, skipped: 1 };
+  return { report: next, pulled: 1, skipped: 0 };
+}
+
+/** Copy every tracker row that has a hostname or IP into the report. */
+export function pullExamFlagsIntoReport(report: ExamReport, tracker: ExamFlagTracker): ExamFlagPullResult {
+  let next = report;
+  let pulled = 0;
+  let skipped = 0;
+  for (const index of [0, 1, 2] as const) {
+    const result = pullStandaloneIntoReport(next, tracker, index);
+    next = result.report;
+    pulled += result.pulled;
+    skipped += result.skipped;
+  }
+  for (const machine of AD_MACHINES) {
+    const result = pullAdIntoReport(next, tracker, machine.id);
+    next = result.report;
+    pulled += result.pulled;
+    skipped += result.skipped;
+  }
+  return { report: next, pulled, skipped };
+}
+
+export function pullExamFlagsNote(pulled: number): string {
+  if (pulled <= 0) return "Nothing to pull into Report";
+  if (pulled === 1) return "Pulled 1 host into Report";
+  return `Pulled ${pulled} hosts into Report`;
+}
+
+/** Load the saved report, copy tracker rows in, and publish so an open writer reloads. */
+export function publishExamFlagsToReport(tracker: ExamFlagTracker, index?: 0 | 1 | 2, adId?: AdMachineId): ExamFlagPullResult {
+  const current = loadReport() ?? blankReport();
+  const result =
+    index !== undefined
+      ? pullStandaloneIntoReport(current, tracker, index)
+      : adId
+        ? pullAdIntoReport(current, tracker, adId)
+        : pullExamFlagsIntoReport(current, tracker);
+  if (result.pulled > 0) publishReport(result.report);
+  return result;
 }
 
 const EMPTY = emptyExamFlags();

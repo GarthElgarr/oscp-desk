@@ -141,6 +141,31 @@ test("an empty hostname or flag string does not clear the report", () => {
   assert.equal(sent.report.hosts[0].enumeration, "still here");
 });
 
+test("a hostname match updates that host, and a hostname with no IP can still be added", () => {
+  const report = blankReport();
+  report.hosts[1].hostname = "WEB01";
+  report.hosts[1].enumeration = "kept scan";
+  report.hosts[1].localFlag = "old-local";
+  const updated = sendHostToReport(
+    report,
+    { ip: "", hostname: "web01", localFlagText: "new-local", proofFlagText: "" },
+    "from-tracker",
+  );
+  assert.equal(updated.outcome, "updated");
+  assert.equal(updated.report.hosts[1].hostname, "web01");
+  assert.equal(updated.report.hosts[1].localFlag, "new-local");
+  assert.equal(updated.report.hosts[1].enumeration, "kept scan");
+  const added = sendHostToReport(
+    updated.report,
+    { ip: "", hostname: "dc01", localFlagText: "", proofFlagText: "proof-dc", kind: "ad" },
+    "ad-3",
+  );
+  assert.equal(added.outcome, "added");
+  assert.equal(added.report.hosts.at(-1)?.hostname, "dc01");
+  assert.equal(added.report.hosts.at(-1)?.kind, "ad");
+  assert.equal(added.report.hosts.at(-1)?.proofFlag, "proof-dc");
+});
+
 test("a colliding id is renamed, and a missing IP does not change the report", () => {
   const report = blankReport();
   report.hosts[0].id = "from-ledger";

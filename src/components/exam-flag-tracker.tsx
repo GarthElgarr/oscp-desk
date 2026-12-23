@@ -1,38 +1,76 @@
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   AD_MACHINES,
   examFlagBadge,
   examFlagDetail,
   getExamFlags,
   getExamFlagsServer,
+  publishExamFlagsToReport,
+  pullExamFlagsNote,
   resetExamFlags,
   setAdNote,
   setAdProof,
+  setAdProofValue,
   setStandaloneFlag,
+  setStandaloneLocalValue,
   setStandaloneNote,
+  setStandaloneProofValue,
   subscribeExamFlags,
   updateExamFlags,
+  type AdMachineId,
 } from "@/lib/exam-flags";
 
 const control = "min-h-11 w-full rounded-lg border border-border bg-bg px-3 text-sm text-fg outline-none";
+const flagControl = control + " font-mono text-xs";
 const btn = "inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-fg";
 
 /** Home panel for ticking captured exam flags. No timer and no point bar. */
 export function ExamFlagTracker() {
   const tracker = useSyncExternalStore(subscribeExamFlags, getExamFlags, getExamFlagsServer);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [status, setStatus] = useState("");
+
+  useEffect(() => {
+    if (!status) return;
+    const timer = window.setTimeout(() => setStatus(""), 2500);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+
+  function sendRow(index?: 0 | 1 | 2, adId?: AdMachineId) {
+    try {
+      const result = publishExamFlagsToReport(tracker, index, adId);
+      if (result.pulled === 0) {
+        setStatus("Add a hostname or IP first");
+        return;
+      }
+      setStatus(index !== undefined || adId ? "Sent to Report" : pullExamFlagsNote(result.pulled));
+    } catch {
+      setStatus("The report could not be saved in this browser.");
+    }
+  }
 
   return (
     <div data-exam-flag-tracker className="mt-4 border-t border-border pt-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="font-mono text-xs tracking-wide text-primary">EXAM FLAG TRACKER</p>
-        <p className="rounded-lg border border-primary bg-raised px-2 py-1 font-mono text-xs tracking-wide text-fg">
-          {examFlagBadge(tracker)}
-        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="rounded-lg border border-primary bg-raised px-2 py-1 font-mono text-xs tracking-wide text-fg">
+            {examFlagBadge(tracker)}
+          </p>
+          <button type="button" className={btn} onClick={() => sendRow()}>
+            Pull all into report
+          </button>
+        </div>
       </div>
       <p className="mt-1 text-sm text-muted">
-        Tick local.txt and proof.txt as you capture them. {examFlagDetail(tracker)}. This is flag progress for the sitting, not a score.
+        Tick local.txt and proof.txt as you capture them, or paste the flag strings. {examFlagDetail(tracker)}. This is
+        flag progress for the sitting, not a score.
       </p>
+      {status ? (
+        <p className="mt-2 text-sm text-fg" role="status">
+          {status}
+        </p>
+      ) : null}
       <ul className="mt-3 flex flex-col gap-2">
         {tracker.standalones.map((row, index) => {
           const n = (index + 1) as 1 | 2 | 3;
@@ -66,6 +104,27 @@ export function ExamFlagTracker() {
                   proof.txt
                 </label>
               </div>
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <input
+                  className={flagControl + " max-w-xs flex-1"}
+                  value={row.localValue}
+                  placeholder="paste local.txt"
+                  spellCheck={false}
+                  aria-label={`Standalone ${n} local.txt`}
+                  onChange={(event) => updateExamFlags(setStandaloneLocalValue(tracker, slot, event.target.value))}
+                />
+                <input
+                  className={flagControl + " max-w-xs flex-1"}
+                  value={row.proofValue}
+                  placeholder="paste proof.txt"
+                  spellCheck={false}
+                  aria-label={`Standalone ${n} proof.txt`}
+                  onChange={(event) => updateExamFlags(setStandaloneProofValue(tracker, slot, event.target.value))}
+                />
+                <button type="button" className={btn} onClick={() => sendRow(slot)}>
+                  Send to report
+                </button>
+              </div>
             </li>
           );
         })}
@@ -74,32 +133,55 @@ export function ExamFlagTracker() {
         <p className="font-mono text-xs tracking-wide text-muted">AD SET</p>
         <ul className="mt-2 flex flex-col gap-2">
           {AD_MACHINES.map((machine) => {
-            const row = tracker.ad.find((item) => item.id === machine.id) ?? { id: machine.id, note: "", proof: false };
+            const row = tracker.ad.find((item) => item.id === machine.id) ?? {
+              id: machine.id,
+              note: "",
+              proof: false,
+              proofValue: "",
+            };
             return (
-              <li key={machine.id} className="flex flex-wrap items-center gap-2">
-                <p className="min-w-28 font-mono text-xs tracking-wide text-muted">{machine.label.toUpperCase()}</p>
-                <input
-                  className={control + " max-w-xs flex-1"}
-                  value={row.note}
-                  placeholder="hostname or IP"
-                  spellCheck={false}
-                  aria-label={`${machine.label} hostname or IP`}
-                  onChange={(event) => updateExamFlags(setAdNote(tracker, machine.id, event.target.value))}
-                />
-                <label className="inline-flex min-h-11 items-center gap-2 text-sm text-fg">
+              <li key={machine.id} className="rounded-lg border border-border px-3 py-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="min-w-28 font-mono text-xs tracking-wide text-muted">{machine.label.toUpperCase()}</p>
                   <input
-                    type="checkbox"
-                    checked={row.proof}
-                    onChange={(event) => updateExamFlags(setAdProof(tracker, machine.id, event.target.checked))}
+                    className={control + " max-w-xs flex-1"}
+                    value={row.note}
+                    placeholder="hostname or IP"
+                    spellCheck={false}
+                    aria-label={`${machine.label} hostname or IP`}
+                    onChange={(event) => updateExamFlags(setAdNote(tracker, machine.id, event.target.value))}
                   />
-                  proof.txt
-                </label>
+                  <label className="inline-flex min-h-11 items-center gap-2 text-sm text-fg">
+                    <input
+                      type="checkbox"
+                      checked={row.proof}
+                      onChange={(event) => updateExamFlags(setAdProof(tracker, machine.id, event.target.checked))}
+                    />
+                    proof.txt
+                  </label>
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <input
+                    className={flagControl + " max-w-xs flex-1"}
+                    value={row.proofValue}
+                    placeholder="paste proof.txt"
+                    spellCheck={false}
+                    aria-label={`${machine.label} proof.txt`}
+                    onChange={(event) => updateExamFlags(setAdProofValue(tracker, machine.id, event.target.value))}
+                  />
+                  <button type="button" className={btn} onClick={() => sendRow(undefined, machine.id)}>
+                    Send to report
+                  </button>
+                </div>
               </li>
             );
           })}
         </ul>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button type="button" className={btn} onClick={() => sendRow()}>
+          Pull all into report
+        </button>
         <button
           type="button"
           className={btn}
