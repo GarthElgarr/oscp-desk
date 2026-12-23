@@ -116,9 +116,10 @@ test("the transfer bundle names every client and the share copy", () => {
   const bundle = transferBundle({ host: "10.10.14.5", port: "80", file: "linpeas.sh" });
   assert.ok("lines" in bundle);
   if ("lines" in bundle) {
-    assert.deepEqual(bundle.lines.map((line) => line.label), ["curl", "wget", "certutil", "iwr", "smb"]);
+    assert.deepEqual(bundle.lines.map((line) => line.label), ["curl", "wget", "certutil", "iwr", "curl.exe", "smb"]);
     assert.match(bundle.lines[2].command, /certutil/);
-    assert.match(bundle.lines[4].command, /impacket-smbserver/);
+    assert.match(bundle.lines[4].command, /^curl\.exe -o C:\\Users\\Public\\linpeas\.sh /);
+    assert.match(bundle.lines[5].command, /impacket-smbserver/);
   }
   assert.ok("error" in transferBundle({ host: "10.10.014.5", port: "80", file: "linpeas.sh" }));
   const names = STANDARD_UPLOADS.map((item) => item.name);
