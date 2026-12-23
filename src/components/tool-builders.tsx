@@ -8,6 +8,7 @@ import { UdpScan } from "@/components/udp-scan";
 import { NmapScan } from "@/components/nmap-scan";
 import { SearchsploitRun } from "@/components/searchsploit-run";
 import { TunnelBuilder } from "@/components/tunnel-builder";
+import { LigoloSanityCard } from "@/components/ligolo-sanity-card";
 import { ImpacketBuilder } from "@/components/impacket-builder";
 import { AdBuilder } from "@/components/ad-builder";
 import { BasicList } from "@/components/basic-list";
@@ -2084,8 +2085,9 @@ export function Builders({ tools, tab, onTab }: { tools: ToolId[]; tab: ToolId |
         </div>
       ) : null}
       {current === "tunnel" ? (
-        <div id="builder-tunnel" className="scroll-mt-4">
+        <div id="builder-tunnel" className="flex scroll-mt-4 flex-col gap-3">
           <TunnelBuilder />
+          <LigoloSanityCard />
         </div>
       ) : null}
       {current === "wfuzz" ? (
