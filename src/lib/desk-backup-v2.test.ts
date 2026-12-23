@@ -33,6 +33,7 @@ import {
   installBuiltinCards,
   moveSidebarSection,
   reloadCardLayout,
+  saveCardColor,
 } from "./card-layout.ts";
 
 installBuiltinCards([
@@ -512,6 +513,45 @@ test("a v2 backup round-trips hidden cards and sidebar order, and a v1 file leav
   assert.equal(v2Restored.ok, true);
   assert.equal(getCardEdits()[method]?.title, "Still v2");
   assert.equal(localStorage.getItem(CARD_LAYOUT_KEY), layout);
+});
+
+test("a v2 backup round-trips card colors, and an older layout file still restores", () => {
+  resetLive();
+  seedDesk();
+  saveCardColor("exam-order", "#38bdf8");
+  const customId = getCustomCards().cards[0]?.id;
+  assert.equal(typeof customId, "string");
+  saveCardColor(customId!, "#fb7185");
+  const file = exportDeskBackup(when);
+  assert.equal(file.included.includes("cardLayout"), true);
+  assert.equal(file.backup.cardLayout?.colors["exam-order"], "#38bdf8");
+  assert.equal(file.backup.cardLayout?.colors[customId!], "#fb7185");
+  saveCardColor("exam-order", null);
+  saveCardColor(customId!, null);
+  const restored = importDeskBackup(file.json);
+  assert.equal(restored.ok, true);
+  if (!restored.ok) return;
+  assert.equal(restored.restored.includes("cardLayout"), true);
+  assert.equal(getCardLayout().colors["exam-order"], "#38bdf8");
+  assert.equal(getCardLayout().colors[customId!], "#fb7185");
+
+  const older = JSON.stringify({
+    schemaVersion: 2,
+    app: DESK_BACKUP_APP,
+    exportedAt: when.toISOString(),
+    cardLayout: {
+      version: 1,
+      hidden: ["exam-set"],
+      cardOrder: {},
+      sectionOrder: [],
+    },
+  });
+  const olderRestored = importDeskBackup(older);
+  assert.equal(olderRestored.ok, true);
+  if (!olderRestored.ok) return;
+  assert.equal(olderRestored.restored.includes("cardLayout"), true);
+  assert.deepEqual(getCardLayout().hidden, ["exam-set"]);
+  assert.deepEqual(getCardLayout().colors, {});
 });
 
 test("reset all edits leaves notes, loot, the report, custom cards, and ticks", () => {

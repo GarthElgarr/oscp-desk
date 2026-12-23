@@ -11,7 +11,9 @@ import {
   saveCard,
   type CardText,
 } from "./card-edits.ts";
-import { isBuiltInCardId } from "./card-layout.ts";
+import { normalizeCardHex } from "./card-color.ts";
+import { applyDeskCardColor } from "./desk-card-color.ts";
+import { getCardLayout, isBuiltInCardId } from "./card-layout.ts";
 import {
   checksFor,
   getCustomCards,
@@ -51,6 +53,7 @@ export type PackCard = {
   alive: string;
   dead: string;
   next: string;
+  color?: string;
   checks: PackCheck[];
 };
 
@@ -158,6 +161,8 @@ function asPackCard(value: unknown, index: number): { card: PackCard | null; err
     checks,
   };
   if (typeof row.id === "string" && row.id.length > 0 && row.id.length <= 80) card.id = row.id;
+  const color = normalizeCardHex(row.color);
+  if (color) card.color = color;
   return { card, error: null };
 }
 
@@ -216,7 +221,7 @@ export function cardTemplate(): CardTemplate {
     kind: CARD_TEMPLATE_KIND,
     schemaVersion: CARD_PACK_SCHEMA,
     about:
-      "Edit the card below, then upload this file on the desk. Keep placeholders such as <ip>, <user>, and 192.0.2.10. why and checks are optional. You can add more cards by changing this file into a pack with a cards list.",
+      "Edit the card below, then upload this file on the desk. Keep placeholders such as <ip>, <user>, and 192.0.2.10. why, checks, and color are optional. color is a 6-digit RGB hex such as #38bdf8. You can add more cards by changing this file into a pack with a cards list.",
     card: {
       section: "Linux",
       title: "Example: writable path for <user>",
@@ -226,6 +231,7 @@ export function cardTemplate(): CardTemplate {
       alive: "A result that means stay on this check.",
       dead: "A result that means stop and move on.",
       next: "The next single check.",
+      color: "#38bdf8",
       checks: [
         {
           title: "Optional extra check",
@@ -259,11 +265,15 @@ function packChecks(checks: InCardCheck[]): PackCheck[] {
   }));
 }
 
+function packColor(id: string, fallback?: string): string | undefined {
+  return getCardLayout().colors[id] ?? fallback;
+}
+
 function builtinPackCard(id: string): PackCard | null {
   const item = builtinPackCards.get(id);
   if (!item) return null;
   const view = mergeCard(item.factory, getCardEdits()[cardKey("method", id)]);
-  return {
+  const card: PackCard = {
     id,
     section: item.section,
     title: view.title,
@@ -275,12 +285,15 @@ function builtinPackCard(id: string): PackCard | null {
     next: view.next,
     checks: packChecks(checksFor(getCustomCards(), id)),
   };
+  const color = packColor(id);
+  if (color) card.color = color;
+  return card;
 }
 
 function customPackCard(id: string): PackCard | null {
   const card = getCustomCards().cards.find((item) => item.id === id);
   if (!card) return null;
-  return {
+  const packed: PackCard = {
     id: card.id,
     section: card.section,
     title: card.title,
@@ -292,6 +305,9 @@ function customPackCard(id: string): PackCard | null {
     next: card.next,
     checks: packChecks(checksFor(getCustomCards(), card.id)),
   };
+  const color = packColor(card.id, card.color);
+  if (color) packed.color = color;
+  return packed;
 }
 
 export function packCardById(id: string): PackCard | null {
@@ -319,7 +335,7 @@ export function exportCardPack(ids: string[], when = new Date()): CardPackExport
 }
 
 function asInput(card: PackCard): CustomCardInput {
-  return {
+  const input: CustomCardInput = {
     section: card.section,
     title: card.title,
     look: card.look,
@@ -329,6 +345,8 @@ function asInput(card: PackCard): CustomCardInput {
     dead: card.dead,
     next: card.next,
   };
+  if (card.color) input.color = card.color;
+  return input;
 }
 
 function applyBuiltIn(card: PackCard): boolean {
@@ -346,6 +364,7 @@ function applyBuiltIn(card: PackCard): boolean {
   };
   saveCard(cardKey("method", card.id), item.factory, draft);
   if (card.checks.length > 0) mergeInCardChecks(card.id, card.checks);
+  if (card.color) applyDeskCardColor(card.id, card.color);
   return true;
 }
 
@@ -363,6 +382,7 @@ export function importCardPack(raw: string): CardPackImport {
     const existed = customId ? getCustomCards().cards.some((item) => item.id === customId) : false;
     const result = upsertCustomCard(customId, asInput(card));
     if (result.error || !result.id) return { ok: false, error: result.error ?? "That card could not be saved." };
+    if (card.color) applyDeskCardColor(result.id, card.color);
     if (card.checks.length > 0) {
       const checks = mergeInCardChecks(result.id, card.checks);
       if (checks.error) return { ok: false, error: checks.error };

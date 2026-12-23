@@ -24,7 +24,9 @@ import {
   restoreAllHidden,
   restoreBuiltInCard,
   restoreCard,
+  saveCardColor,
   serialiseCardLayout,
+  setCardLayoutColor,
   visibleCardIds,
 } from "./card-layout.ts";
 
@@ -98,6 +100,35 @@ test("layout JSON skips unknown ids and still loads a missing order", () => {
   assert.deepEqual(parsed.sectionOrder, ["Linux"]);
   assert.deepEqual(parseCardLayout("not json"), emptyCardLayout());
   assert.equal(serialiseCardLayout(parsed).includes("exam-order"), true);
+  assert.deepEqual(parsed.colors, {});
+});
+
+test("card colors persist as lowercase hex and reject invalid values", () => {
+  let doc = setCardLayoutColor(emptyCardLayout(), "exam-order", "38BDF8");
+  assert.equal(doc.colors["exam-order"], "#38bdf8");
+  doc = setCardLayoutColor(doc, "exam-order", "#38bdf8; background:red");
+  assert.equal(doc.colors["exam-order"], "#38bdf8");
+  doc = setCardLayoutColor(doc, "lin-kernel", "#34d399");
+  const parsed = parseCardLayout(
+    JSON.stringify({
+      hidden: [],
+      cardOrder: {},
+      sectionOrder: [],
+      colors: {
+        "exam-order": "#38BDF8",
+        "lin-kernel": "url(javascript:alert(1))",
+        "nope id": "#fb7185",
+        "exam-set": "34d399",
+      },
+    }),
+  );
+  assert.equal(parsed.colors["exam-order"], "#38bdf8");
+  assert.equal(parsed.colors["exam-set"], "#34d399");
+  assert.equal(parsed.colors["lin-kernel"], undefined);
+  assert.equal(parsed.colors["nope id"], undefined);
+  doc = setCardLayoutColor(doc, "exam-order", null);
+  assert.equal(doc.colors["exam-order"], undefined);
+  assert.equal(layoutHasAny(doc), true);
 });
 
 test("saved layout persists, exports, imports, and resets", () => {
@@ -117,15 +148,18 @@ test("saved layout persists, exports, imports, and resets", () => {
     hideCard("exam-order");
     moveCardInSection("Exam", [], "exam-set", -1);
     moveSidebarSection("Report", -1);
+    saveCardColor("lin-kernel", "#fbbf24");
     assert.equal(data.has(CARD_LAYOUT_KEY), true);
     reloadCardLayout();
     assert.equal(getCardLayout().hidden.includes("exam-order"), true);
+    assert.equal(getCardLayout().colors["lin-kernel"], "#fbbf24");
     const exported = exportCardLayout();
     restoreCard("exam-order");
     resetCardLayout();
     const imported = importCardLayout(exported);
     assert.equal(imported.ok, true);
     assert.equal(getCardLayout().hidden.includes("exam-order"), true);
+    assert.equal(getCardLayout().colors["lin-kernel"], "#fbbf24");
     const bad = importCardLayout("[]");
     assert.equal(bad.ok, false);
     resetCardLayout();

@@ -11,7 +11,7 @@ import {
   installBuiltinPackCards,
   parseCardUpload,
 } from "./card-pack.ts";
-import { installBuiltinCards } from "./card-layout.ts";
+import { getCardLayout, installBuiltinCards, reloadCardLayout, resetCardLayout, saveCardColor } from "./card-layout.ts";
 import {
   getCustomCards,
   reloadCustomCards,
@@ -73,6 +73,8 @@ function resetLive() {
   reloadCardEdits();
   reloadCustomCards();
   resetCustomCards();
+  reloadCardLayout();
+  resetCardLayout();
 }
 
 test("the JSON template is self-documented and uses placeholder values only", () => {
@@ -80,7 +82,7 @@ test("the JSON template is self-documented and uses placeholder values only", ()
   assert.equal(file.filename, CARD_TEMPLATE_FILENAME);
   const parsed = JSON.parse(file.json) as {
     kind: string;
-    card: { section: string; title: string; cmd: string; checks: { cmd: string }[] };
+    card: { section: string; title: string; cmd: string; color?: string; checks: { cmd: string }[] };
   };
   assert.equal(parsed.kind, "oscp-card-template");
   assert.equal(parsed.card.section, "Linux");
@@ -88,6 +90,7 @@ test("the JSON template is self-documented and uses placeholder values only", ()
   assert.match(parsed.card.cmd, /<path>/);
   assert.match(file.json, /192\.0\.2\.10/);
   assert.match(file.json, /<ip>/);
+  assert.equal(parsed.card.color, "#38bdf8");
   assert.equal(parsed.card.checks[0]?.cmd, "id <user>");
   const upload = parseCardUpload(file.json);
   assert.equal(upload.ok, true);
@@ -236,6 +239,44 @@ test("a single card, a modified template, and a bare card object all upload", ()
   if (!single.ok) return;
   assert.equal(single.added, 1);
   assert.equal(getCustomCards().cards.length, 2);
+});
+
+test("card packs export and import optional RGB hex colors", () => {
+  resetLive();
+  saveCardColor("exam-order", "#38bdf8");
+  const created = saveNewCustomCard({ ...CUSTOM, color: "#fb7185" });
+  assert.equal(created.error, null);
+  saveCardColor(created.id!, "#fb7185");
+  const file = exportCardPack(["exam-order", created.id!], new Date(2026, 11, 23, 12, 0, 0));
+  assert.equal("error" in file, false);
+  if ("error" in file) return;
+  assert.equal(file.pack.cards[0]?.color, "#38bdf8");
+  assert.equal(file.pack.cards[1]?.color, "#fb7185");
+
+  resetLive();
+  const imported = importCardPack(file.json);
+  assert.equal(imported.ok, true);
+  if (!imported.ok) return;
+  assert.equal(getCardLayout().colors["exam-order"], "#38bdf8");
+  const custom = getCustomCards().cards.find((card) => card.title === CUSTOM.title);
+  assert.equal(custom?.color, "#fb7185");
+  assert.equal(getCardLayout().colors[custom!.id], "#fb7185");
+
+  const injected = importCardPack(
+    JSON.stringify({
+      section: "Linux",
+      title: "Color injection card",
+      look: "Look at <ip>.",
+      cmd: "id",
+      alive: "A name.",
+      dead: "No output.",
+      next: "Continue.",
+      color: "#fb7185; background: red",
+    }),
+  );
+  assert.equal(injected.ok, true);
+  const injectedCard = getCustomCards().cards.find((card) => card.title === "Color injection card");
+  assert.equal(injectedCard?.color, undefined);
 });
 
 test("invalid JSON and a file that is not a card pack are rejected in plain English", () => {
