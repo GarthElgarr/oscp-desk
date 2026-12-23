@@ -27,7 +27,10 @@ import { clearJobs, clearRunsAndLoot, getJobs, getJobsServer, subscribeJobs, syn
 import { CardBackupBar } from "@/components/card-backup-bar";
 import { DESK_BACKUP_EVENT } from "@/lib/desk-backup";
 import { CardEditForm, CustomPill, EditCardButton, EditedPill } from "@/components/card-edit-controls";
+import { CardColorBar, CardColorDot, ColorCardButton } from "@/components/card-color-controls";
+import { cardHeaderStyle, cardPaintStyle } from "@/lib/card-color";
 import { AddCustomCardPanel, CustomCardForm } from "@/components/custom-card-form";
+import { applyDeskCardColor, resolvedCardColor } from "@/lib/desk-card-color";
 import {
   CardManageBar,
   CardMoveButtons,
@@ -982,6 +985,7 @@ export function MethodDesk() {
                   onMoveUp={move.onUp}
                   onMoveDown={move.onDown}
                   onHide={() => hideCard(s.id)}
+                  color={resolvedCardColor(s.id, layout, custom)}
                 />
               );
             }
@@ -1020,6 +1024,7 @@ export function MethodDesk() {
                   onMoveUp={move.onUp}
                   onMoveDown={move.onDown}
                   onHide={() => hideCard(t.id)}
+                  color={resolvedCardColor(t.id, layout, custom)}
                 />
               );
             }
@@ -1052,6 +1057,7 @@ export function MethodDesk() {
                 canDown={move.canDown}
                 onMoveUp={move.onUp}
                 onMoveDown={move.onDown}
+                color={resolvedCardColor(card.id, layout, custom)}
                 onMoved={(nextSection) => {
                   forgetCardOrder(card.id);
                   setSection(nextSection);
@@ -1128,6 +1134,7 @@ function ScriptCard({
   onMoveUp,
   onMoveDown,
   onHide,
+  color,
 }: {
   item: LabScript;
   why: string;
@@ -1154,6 +1161,7 @@ function ScriptCard({
   onMoveUp?: () => void;
   onMoveDown?: () => void;
   onHide?: () => void;
+  color?: string;
 }) {
   const factory = useMemo(() => techniqueFields({ ...item, cmd: item.run }, why), [item, why]);
   const editor = useCardEditor(
@@ -1163,13 +1171,19 @@ function ScriptCard({
     () => resetCard(cardKey("method", item.id)),
   );
   const [runCopied, setRunCopied] = useState(false);
+  const [colorOpen, setColorOpen] = useState(false);
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
     if (open) ref.current?.scrollIntoView({ block: "nearest" });
   }, [open]);
   return (
-    <article id={`script-${item.id}`} ref={ref} className={"min-w-0 scroll-mt-4 overflow-hidden rounded-lg border bg-surface " + (unsure ? "border-[#8a5a20]" : "border-border")}>
-      <div className="flex items-stretch">
+    <article
+      id={`script-${item.id}`}
+      ref={ref}
+      className={"min-w-0 scroll-mt-4 overflow-hidden rounded-lg border bg-surface " + (unsure ? "border-[#8a5a20]" : "border-border")}
+      style={cardPaintStyle(color, unsure)}
+    >
+      <div className="flex items-stretch" style={cardHeaderStyle(color)}>
         {selectMode && onSelect ? <CardSelectBox title={editor.view.title} checked={selected} onChange={onSelect} /> : null}
         <button
           type="button"
@@ -1182,7 +1196,10 @@ function ScriptCard({
         >
           <ChevronDown className={"mt-1 size-4 shrink-0 text-muted " + (open ? "rotate-180" : "")} aria-hidden="true" />
           <span className="min-w-0">
-            <span className="block font-mono text-xs text-primary">Scripts</span>
+            <span className="flex items-center gap-1.5 font-mono text-xs text-primary">
+              <CardColorDot color={color} />
+              Scripts
+            </span>
             <span className="flex flex-wrap items-center gap-2 text-lg font-semibold text-fg">
               <span>{editor.view.title}</span>
               {editor.edited ? <EditedPill /> : null}
@@ -1244,9 +1261,22 @@ function ScriptCard({
               />
             ) : null}
             {onHide && !editor.editing ? <HideCardButton title={editor.view.title} onHide={onHide} /> : null}
+            {editor.editing ? null : (
+              <ColorCardButton
+                title={editor.view.title}
+                color={color}
+                open={colorOpen}
+                onClick={() => setColorOpen((value) => !value)}
+              />
+            )}
           </div>
         </div>
       </div>
+      {colorOpen ? (
+        <div className="border-t border-border px-4 py-2">
+          <CardColorBar key={color ?? "none"} cardId={item.id} color={color} />
+        </div>
+      ) : null}
       {open ? (
       <div className="flex flex-col gap-4 border-t border-border px-4 py-4">
         {editor.editing ? (
@@ -1395,6 +1425,7 @@ function Card({
   onMoveUp,
   onMoveDown,
   onHide,
+  color,
 }: {
   item: Technique;
   why: string;
@@ -1423,6 +1454,7 @@ function Card({
   onMoveUp?: () => void;
   onMoveDown?: () => void;
   onHide?: () => void;
+  color?: string;
 }) {
   const factory = useMemo(() => techniqueFields(item, why), [item, why]);
   const editor = useCardEditor(
@@ -1441,13 +1473,19 @@ function Card({
   );
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [customError, setCustomError] = useState("");
+  const [colorOpen, setColorOpen] = useState(false);
   const ref = useRef<HTMLElement>(null);
   useEffect(() => {
     if (open) ref.current?.scrollIntoView({ block: "nearest" });
   }, [open]);
   return (
-    <article id={`card-${item.id}`} ref={ref} className={"min-w-0 scroll-mt-4 overflow-hidden rounded-lg border bg-surface " + (unsure ? "border-[#8a5a20]" : "border-border")}>
-      <div className="flex items-stretch">
+    <article
+      id={`card-${item.id}`}
+      ref={ref}
+      className={"min-w-0 scroll-mt-4 overflow-hidden rounded-lg border bg-surface " + (unsure ? "border-[#8a5a20]" : "border-border")}
+      style={cardPaintStyle(color, unsure)}
+    >
+      <div className="flex items-stretch" style={cardHeaderStyle(color)}>
         {selectMode && onSelect ? <CardSelectBox title={editor.view.title} checked={selected} onChange={onSelect} /> : null}
         <button
           type="button"
@@ -1460,7 +1498,10 @@ function Card({
         >
           <ChevronDown className={"mt-1 size-4 shrink-0 text-muted " + (open ? "rotate-180" : "")} aria-hidden="true" />
           <span className="min-w-0">
-            <span className="block font-mono text-xs text-primary">{item.section}</span>
+            <span className="flex items-center gap-1.5 font-mono text-xs text-primary">
+              <CardColorDot color={color} />
+              {item.section}
+            </span>
             <span className="flex flex-wrap items-center gap-2 text-lg font-semibold text-fg">
               <span>{editor.view.title}</span>
               {custom ? <CustomPill /> : null}
@@ -1558,9 +1599,22 @@ function Card({
               />
             ) : null}
             {!custom && onHide && !editor.editing ? <HideCardButton title={editor.view.title} onHide={onHide} /> : null}
+            {editor.editing ? null : (
+              <ColorCardButton
+                title={editor.view.title}
+                color={color}
+                open={colorOpen}
+                onClick={() => setColorOpen((value) => !value)}
+              />
+            )}
           </div>
         </div>
       </div>
+      {colorOpen ? (
+        <div className="border-t border-border px-4 py-2">
+          <CardColorBar key={color ?? "none"} cardId={item.id} color={color} />
+        </div>
+      ) : null}
 
       {open ? (
       <div className="flex flex-col gap-4 border-t border-border px-4 py-4">
@@ -1578,6 +1632,7 @@ function Card({
                   alive: editor.draft.alive,
                   dead: editor.draft.dead,
                   next: editor.draft.next,
+                  color,
                 })}
                 showSection
                 saveLabel="Save"
@@ -1588,6 +1643,7 @@ function Card({
                     setCustomError(error);
                     return error;
                   }
+                  applyDeskCardColor(item.id, input.color?.trim() ? input.color : null);
                   editor.cancel();
                   setCustomError("");
                   if (input.section !== item.section) onMoved?.(input.section);

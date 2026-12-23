@@ -202,12 +202,15 @@ function parseLayoutSection(value: unknown): CardLayoutDocument | null {
     }
   }
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-  const row = parsed as { hidden?: unknown; cardOrder?: unknown; sectionOrder?: unknown };
+  const row = parsed as { hidden?: unknown; cardOrder?: unknown; sectionOrder?: unknown; colors?: unknown };
   if (row.hidden !== undefined && !Array.isArray(row.hidden)) return null;
   if (row.cardOrder !== undefined && (!row.cardOrder || typeof row.cardOrder !== "object" || Array.isArray(row.cardOrder))) {
     return null;
   }
   if (row.sectionOrder !== undefined && !Array.isArray(row.sectionOrder)) return null;
+  if (row.colors !== undefined && (!row.colors || typeof row.colors !== "object" || Array.isArray(row.colors))) {
+    return null;
+  }
   return parseCardLayout(JSON.stringify(parsed));
 }
 

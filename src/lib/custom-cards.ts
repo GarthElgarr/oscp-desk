@@ -8,6 +8,8 @@
  * still loads so an older save is not dropped.
  */
 
+import { normalizeCardHex } from "./card-color.ts";
+
 export const CUSTOM_CARDS_KEY = "oscp-custom-cards-v1";
 export const CUSTOM_CARDS_VERSION = 1;
 
@@ -42,6 +44,7 @@ export type CustomCard = {
   alive: string;
   dead: string;
   next: string;
+  color?: string;
 };
 
 export type InCardCheck = {
@@ -66,6 +69,7 @@ export type CustomCardInput = {
   alive: string;
   dead: string;
   next: string;
+  color?: string;
 };
 
 export type InCardCheckInput = {
@@ -181,7 +185,7 @@ function asCustomCard(value: unknown): CustomCard | null {
   if (!section) return null;
   const title = trimEdges(field(row.title, MAX_TITLE));
   if (!title) return null;
-  return {
+  const card: CustomCard = {
     id: row.id,
     section,
     title,
@@ -192,6 +196,9 @@ function asCustomCard(value: unknown): CustomCard | null {
     dead: field(row.dead, MAX_FIELD),
     next: field(row.next, MAX_FIELD),
   };
+  const color = normalizeCardHex(row.color);
+  if (color) card.color = color;
+  return card;
 }
 
 function asInCardCheck(value: unknown): InCardCheck | null {
@@ -272,24 +279,36 @@ export function serialiseCustomCards(doc: CustomCardsDocument): string {
   });
 }
 
-function cardFromInput(input: CustomCardInput, id: string): { card: CustomCard | null; error: string | null } {
+function cardFromInput(
+  input: CustomCardInput,
+  id: string,
+  previous?: CustomCard,
+): { card: CustomCard | null; error: string | null } {
   const title = trimEdges(clean(input.title, MAX_TITLE));
   if (!title) return { card: null, error: "The title cannot be empty." };
   if (!isCustomCardSection(input.section)) return { card: null, error: "Pick a section for this card." };
-  return {
-    card: {
-      id,
-      section: input.section,
-      title,
-      look: clean(input.look, MAX_FIELD),
-      cmd: clean(input.cmd, MAX_FIELD),
-      why: clean(input.why, MAX_FIELD),
-      alive: clean(input.alive, MAX_FIELD),
-      dead: clean(input.dead, MAX_FIELD),
-      next: clean(input.next, MAX_FIELD),
-    },
-    error: null,
+  const card: CustomCard = {
+    id,
+    section: input.section,
+    title,
+    look: clean(input.look, MAX_FIELD),
+    cmd: clean(input.cmd, MAX_FIELD),
+    why: clean(input.why, MAX_FIELD),
+    alive: clean(input.alive, MAX_FIELD),
+    dead: clean(input.dead, MAX_FIELD),
+    next: clean(input.next, MAX_FIELD),
   };
+  if (input.color !== undefined) {
+    const trimmed = input.color.trim();
+    if (trimmed) {
+      const color = normalizeCardHex(trimmed);
+      if (!color) return { card: null, error: "Use a 6-digit hex color such as #38bdf8." };
+      card.color = color;
+    }
+  } else if (previous?.color) {
+    card.color = previous.color;
+  }
+  return { card, error: null };
 }
 
 function checkFromInput(input: InCardCheckInput, id: string): { check: InCardCheck | null; error: string | null } {
@@ -326,7 +345,7 @@ export function updateCustomCard(
 ): { doc: CustomCardsDocument; error: string | null } {
   const index = doc.cards.findIndex((card) => card.id === id);
   if (index < 0) return { doc, error: "That card is not on this desk." };
-  const built = cardFromInput(input, id);
+  const built = cardFromInput(input, id, doc.cards[index]);
   if (!built.card) return { doc, error: built.error };
   const cards = doc.cards.slice();
   cards[index] = built.card;
@@ -428,6 +447,7 @@ export function emptyCustomCardInput(section: string): CustomCardInput {
     alive: "",
     dead: "",
     next: "",
+    color: "",
   };
 }
 
@@ -441,7 +461,24 @@ export function customCardToInput(card: CustomCard): CustomCardInput {
     alive: card.alive,
     dead: card.dead,
     next: card.next,
+    color: card.color ?? "",
   };
+}
+
+export function setCustomCardColor(id: string, color: string | null) {
+  ensure();
+  const index = current.cards.findIndex((card) => card.id === id);
+  if (index < 0) return;
+  const card = current.cards[index]!;
+  const nextColor = color === null ? undefined : (normalizeCardHex(color) ?? undefined);
+  if (color !== null && !nextColor) return;
+  if ((card.color ?? undefined) === nextColor) return;
+  const cards = current.cards.slice();
+  const next = { ...card };
+  if (nextColor) next.color = nextColor;
+  else delete next.color;
+  cards[index] = next;
+  commit({ ...current, cards });
 }
 
 function readRaw(): string | null {

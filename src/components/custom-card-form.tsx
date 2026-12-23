@@ -1,5 +1,8 @@
 import { useState } from "react";
+import { CardColorFields } from "@/components/card-color-controls";
 import { CARD_FIELDS, type CardField, type CardText } from "@/lib/card-edits";
+import { normalizeCardHex } from "@/lib/card-color";
+import { applyDeskCardColor } from "@/lib/desk-card-color";
 import {
   CUSTOM_CARD_SECTIONS,
   emptyCustomCardInput,
@@ -45,6 +48,7 @@ export function CustomCardForm({
 }) {
   const [section, setSection] = useState(initial.section);
   const [draft, setDraft] = useState<CardText>(toDraft(initial));
+  const [color, setColor] = useState(initial.color ?? "");
   const [error, setError] = useState("");
 
   function setField(field: CardField, value: string) {
@@ -57,7 +61,12 @@ export function CustomCardForm({
       onSubmit={(event) => {
         event.preventDefault();
         const nextSection = isCustomCardSection(section) ? section : initial.section;
-        const message = onSave({ ...draft, section: nextSection });
+        const trimmed = color.trim();
+        if (trimmed && !normalizeCardHex(trimmed)) {
+          setError("Use a 6-digit hex color such as #38bdf8.");
+          return;
+        }
+        const message = onSave({ ...draft, section: nextSection, color: trimmed ? (normalizeCardHex(trimmed) ?? "") : "" });
         if (message) setError(message);
         else setError("");
       }}
@@ -103,6 +112,12 @@ export function CustomCardForm({
           )}
         </label>
       ))}
+      <div>
+        <span className="font-mono text-xs tracking-wide text-muted">COLOR</span>
+        <div className="mt-1">
+          <CardColorFields color={color} onColor={setColor} />
+        </div>
+      </div>
       {error ? <p className="text-sm text-dead">{error}</p> : null}
       <div className="flex flex-wrap gap-2">
         <button
@@ -173,7 +188,10 @@ export function AddCustomCardPanel({
           onSave={(input) => {
             const result = saveNewCustomCard(input);
             if (result.error) return result.error;
-            if (result.id) onCreated(result.id, input.section);
+            if (result.id) {
+              applyDeskCardColor(result.id, input.color?.trim() ? input.color : null);
+              onCreated(result.id, input.section);
+            }
             setOpen(false);
             return null;
           }}

@@ -181,6 +181,7 @@ test("export and import keep custom cards, drop a broken row, and accept a missi
 
   const legacy = parseCustomCards(JSON.stringify({ cards: [{ ...CARD_INPUT, id: "ucard-legacy01" }] }));
   assert.equal(legacy.cards[0]?.title, "Writable service binary");
+  assert.equal(legacy.cards[0]?.color, undefined);
   assert.deepEqual(legacy.checks, {});
   assert.equal(legacy.version, 1);
   assert.deepEqual(parseCustomCards("not json"), emptyCustomCards());
@@ -277,4 +278,22 @@ test("the custom card list stops at 200 cards", () => {
   const overflow = addCustomCard(doc, CARD_INPUT, "ucard-overflow");
   assert.equal(overflow.error, "The desk already has 200 custom cards.");
   assert.equal(overflow.doc.cards.length, 200);
+});
+
+test("custom cards keep a valid hex color and drop an invalid one", () => {
+  const added = addCustomCard(emptyCustomCards(), { ...CARD_INPUT, color: "34D399" }, "ucard-color01");
+  assert.equal(added.error, null);
+  assert.equal(added.doc.cards[0]?.color, "#34d399");
+  const kept = updateCustomCard(added.doc, "ucard-color01", { ...CARD_INPUT, title: "Still colored" });
+  assert.equal(kept.doc.cards[0]?.color, "#34d399");
+  const cleared = updateCustomCard(kept.doc, "ucard-color01", { ...CARD_INPUT, color: "" });
+  assert.equal(cleared.doc.cards[0]?.color, undefined);
+  const bad = addCustomCard(emptyCustomCards(), { ...CARD_INPUT, color: "#34d399; background:red" }, "ucard-color02");
+  assert.equal(bad.error, "Use a 6-digit hex color such as #38bdf8.");
+  const parsed = parseCustomCards(
+    JSON.stringify({
+      cards: [{ ...CARD_INPUT, id: "ucard-color03", color: "url(javascript:alert(1))" }],
+    }),
+  );
+  assert.equal(parsed.cards[0]?.color, undefined);
 });

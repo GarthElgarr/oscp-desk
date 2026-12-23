@@ -1,10 +1,12 @@
 /**
  * Desk card layout: hidden built-in cards, card order inside a section,
- * and methodology section order in the sidebar.
+ * methodology section order in the sidebar, and per-card RGB hex colors.
  *
  * The live copy is in localStorage (`CARD_LAYOUT_KEY`). A missing document
- * means the factory order and no hidden cards.
+ * means the factory order, no hidden cards, and no custom colors.
  */
+
+import { normalizeCardHex } from "./card-color.ts";
 
 export const CARD_LAYOUT_KEY = "oscp-card-layout-v1";
 export const CARD_LAYOUT_VERSION = 1;
@@ -36,6 +38,7 @@ export type CardLayoutDocument = {
   hidden: string[];
   cardOrder: Record<string, string[]>;
   sectionOrder: string[];
+  colors: Record<string, string>;
 };
 
 export type CardLayoutResult =
@@ -44,6 +47,7 @@ export type CardLayoutResult =
 
 const MAX_HIDDEN = 2_000;
 const MAX_ORDER = 2_000;
+const MAX_COLORS = 2_000;
 const MAX_IMPORT_CHARS = 2_000_000;
 const ID_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
 const SECTION_SET = new Set<string>(LAYOUT_SECTIONS);
@@ -72,6 +76,7 @@ const EMPTY_DOC: CardLayoutDocument = {
   hidden: [],
   cardOrder: {},
   sectionOrder: [],
+  colors: {},
 };
 
 let current: CardLayoutDocument = EMPTY_DOC;
@@ -91,7 +96,7 @@ function emit() {
 }
 
 export function emptyCardLayout(): CardLayoutDocument {
-  return { version: CARD_LAYOUT_VERSION, hidden: [], cardOrder: {}, sectionOrder: [] };
+  return { version: CARD_LAYOUT_VERSION, hidden: [], cardOrder: {}, sectionOrder: [], colors: {} };
 }
 
 export function isLayoutSection(value: string): value is LayoutSection {
@@ -136,6 +141,7 @@ function asDocument(value: unknown): CardLayoutDocument | null {
     hidden?: unknown;
     cardOrder?: unknown;
     sectionOrder?: unknown;
+    colors?: unknown;
   };
   if (row.version !== undefined && row.version !== CARD_LAYOUT_VERSION) {
     if (typeof row.version !== "number" || row.version < CARD_LAYOUT_VERSION) return null;
@@ -162,7 +168,21 @@ function asDocument(value: unknown): CardLayoutDocument | null {
   } else if (row.sectionOrder !== undefined) {
     return null;
   }
-  return { version: CARD_LAYOUT_VERSION, hidden, cardOrder, sectionOrder };
+  const colors: Record<string, string> = {};
+  if (row.colors && typeof row.colors === "object" && !Array.isArray(row.colors)) {
+    let kept = 0;
+    for (const [id, value] of Object.entries(row.colors as Record<string, unknown>)) {
+      if (!ID_RE.test(id)) continue;
+      const hex = normalizeCardHex(value);
+      if (!hex) continue;
+      colors[id] = hex;
+      kept += 1;
+      if (kept >= MAX_COLORS) break;
+    }
+  } else if (row.colors !== undefined) {
+    return null;
+  }
+  return { version: CARD_LAYOUT_VERSION, hidden, cardOrder, sectionOrder, colors };
 }
 
 /** Lenient read. A bad document falls back to the factory layout. */
@@ -178,16 +198,46 @@ export function parseCardLayout(raw: string | null): CardLayoutDocument {
 export function serialiseCardLayout(doc: CardLayoutDocument): string {
   const cardOrder: Record<string, string[]> = {};
   for (const key of Object.keys(doc.cardOrder).sort()) cardOrder[key] = doc.cardOrder[key]!;
+  const colors: Record<string, string> = {};
+  for (const key of Object.keys(doc.colors).sort()) colors[key] = doc.colors[key]!;
   return JSON.stringify({
     version: CARD_LAYOUT_VERSION,
     hidden: doc.hidden,
     cardOrder,
     sectionOrder: doc.sectionOrder,
+    colors,
   });
 }
 
 export function layoutHasAny(doc: CardLayoutDocument): boolean {
-  return doc.hidden.length > 0 || Object.keys(doc.cardOrder).length > 0 || doc.sectionOrder.length > 0;
+  return (
+    doc.hidden.length > 0 ||
+    Object.keys(doc.cardOrder).length > 0 ||
+    doc.sectionOrder.length > 0 ||
+    Object.keys(doc.colors).length > 0
+  );
+}
+
+export function cardLayoutColor(doc: CardLayoutDocument, id: string): string | undefined {
+  return doc.colors[id];
+}
+
+export function setCardLayoutColor(doc: CardLayoutDocument, id: string, color: string | null): CardLayoutDocument {
+  if (!ID_RE.test(id)) return doc;
+  if (color === null) {
+    if (!(id in doc.colors)) return doc;
+    const colors = { ...doc.colors };
+    delete colors[id];
+    return { ...doc, colors };
+  }
+  const hex = normalizeCardHex(color);
+  if (!hex) return doc;
+  if (doc.colors[id] === hex) return doc;
+  return { ...doc, colors: { ...doc.colors, [id]: hex } };
+}
+
+export function dropCardColor(doc: CardLayoutDocument, id: string): CardLayoutDocument {
+  return setCardLayoutColor(doc, id, null);
 }
 
 export function orderedSections(doc: CardLayoutDocument): string[] {
@@ -316,7 +366,9 @@ export function dropCardFromOrder(doc: CardLayoutDocument, id: string): CardLayo
     if (next.length !== list.length) changed = true;
     if (next.length > 0) cardOrder[section] = next;
   }
-  return changed ? { ...doc, cardOrder } : doc;
+  const withoutColor = dropCardColor(changed ? { ...doc, cardOrder } : doc, id);
+  if (!changed && withoutColor === doc) return doc;
+  return withoutColor;
 }
 
 function readRaw(): string | null {
@@ -445,6 +497,12 @@ export function resetSidebarSectionOrder() {
 export function forgetCardOrder(id: string) {
   ensure();
   const next = dropCardFromOrder(current, id);
+  if (next !== current) commit(next);
+}
+
+export function saveCardColor(id: string, color: string | null) {
+  ensure();
+  const next = setCardLayoutColor(current, id, color);
   if (next !== current) commit(next);
 }
 
