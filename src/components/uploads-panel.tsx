@@ -573,6 +573,7 @@ export function UploadsPanel() {
                   <>
                     <option value="certutil">certutil</option>
                     <option value="iwr">PowerShell IWR</option>
+                    <option value="curl-win">curl.exe</option>
                   </>
                 ) : (
                   <>
