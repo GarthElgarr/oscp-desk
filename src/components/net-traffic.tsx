@@ -504,7 +504,7 @@ export function NetTrafficMonitor() {
 
   return (
     <aside
-      className="w-full max-w-sm shrink-0 rounded-lg border border-border bg-surface px-3 py-2 sm:ml-auto sm:w-[22.5rem]"
+      className="w-full rounded-lg border border-border bg-surface px-3 py-2"
       aria-label="Network traffic"
       data-net-style={style}
     >

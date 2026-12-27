@@ -21,6 +21,7 @@ import { CoverImage } from "@/components/cover-image";
 import { MatrixRain } from "@/components/matrix-rain";
 import { RainColor } from "@/components/rain-color";
 import { NetTrafficMonitor } from "@/components/net-traffic";
+import { PacketWatchMonitor } from "@/components/packet-watch";
 import { NmapReports } from "@/components/nmap-reports";
 import { JobList } from "@/components/job-list";
 import type { PortJump } from "@/lib/nmap-ports";
@@ -644,7 +645,10 @@ export function MethodDesk() {
                   Each check is a description, then an example of a result that means pursue, and an example that means stop and move on. Click a title to open that card, and click it again to close it. Mark ticks it done. Unsure means you think it is done and you will check it later. Reset desk clears both ticks and the runs. Notes, loot, and the report stay until you delete those yourself.
                 </p>
               </div>
-              <NetTrafficMonitor />
+              <div className="flex w-full max-w-sm shrink-0 flex-col gap-2 sm:ml-auto sm:w-[22.5rem]">
+                <NetTrafficMonitor />
+                <PacketWatchMonitor />
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <p className="font-mono text-sm text-muted">
