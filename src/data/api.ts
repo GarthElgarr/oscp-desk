@@ -18,12 +18,41 @@ grep -oE '/api/[A-Za-z0-9_./?-]+' app.js | sort -u`,
     id: "api-find",
     section: "API",
     title: "API 1 — find the spec",
-    look: "A spec is the site map. Swagger, OpenAPI, and the JS bundle name the routes, the verbs, and which ones want a token. Guessing paths is the time sink. A finding is 200 and a paths object, a Swagger UI, or a short list of /api routes from the script. 404 on every doc path and no /api in the script is noise. There may still be one endpoint linked from the page. There is not a hidden API to brute. A spec with forty routes is not forty bugs. Replay the ones that take a token.",
-    cmd: `for p in swagger swagger/index.html swagger.json openapi.json api-docs v2/api-docs v3/api-docs .well-known/openid-configuration; do
-  code=$(curl -s -o /dev/null -w '%{http_code}' "http://<ip>/$p")
-  echo "$code /$p"
+    look: "A spec is the site map. Swagger, OpenAPI, and the JS bundle name the routes, the verbs, and which ones want a token. Guessing paths is the time sink. The probe checks the root and /api, /v1, /api/v1 and /v2, and prints status, size and redirect target, so 401, 403 and 405 are real hits, not misses. The scraper reads the root HTML and every linked .js bundle, where a single-page app usually lists its routes. A finding is 200 and a paths object, a Swagger UI, or a short list of /api routes from the script. 404 on every doc path and no /api in the script is noise. There may still be one endpoint linked from the page. There is not a hidden API to brute. A spec with forty routes is not forty bugs. Replay the ones that take a token.",
+    cmd: `# Root URL only, no path. On port 80 use BASE="http://<ip>" and drop :<port>.
+BASE="http://<ip>:<port>"
+
+# 1) Probe API docs, schemas, GraphQL, Actuator, health and auth endpoints across common prefixes
+for prefix in "" "/api" "/v1" "/api/v1" "/v2"; do
+  for p in \\
+    swagger swagger/index.html swagger-ui swagger-ui.html swagger-ui/index.html \\
+    swagger.json swagger.yaml openapi.json openapi.yaml \\
+    api-docs v2/api-docs v3/api-docs docs redoc \\
+    graphql graphiql playground \\
+    actuator actuator/mappings actuator/health actuator/env \\
+    health status version info metrics users auth login \\
+    robots.txt .well-known/openid-configuration .well-known/jwks.json; do
+    url="\${BASE}\${prefix}/\${p}"
+    out=$(curl -sk -o /dev/null -w '%{http_code} %{size_download} %{redirect_url}' "$url")
+    code=\${out%% *}
+    [ "$code" != "404" ] && [ "$code" != "000" ] && echo "$out  \${prefix}/\${p}"
+  done
 done
-curl -s http://<ip>/static/app.js | grep -oE '/api/[A-Za-z0-9_./?-]+' | sort -u`,
+
+# 2) Pull API routes from root HTML + linked JS bundles (catches /api, /v1, /v2, /rest, /graphql)
+{
+  curl -sk "$BASE/"
+  for js in $(curl -sk "$BASE/" | grep -oE '(src|href)="[^"]+\\.js[^"]*"' | cut -d'"' -f2 | sort -u); do
+    case "$js" in
+      http*) curl -sk "$js" ;;
+      /*)    curl -sk "\${BASE}\${js}" ;;
+      *)     curl -sk "\${BASE}/\${js}" ;;
+    esac
+  done
+} | grep -oE '/(api|v[0-9]+|rest|graphql)(/[A-Za-z0-9_./{}:?-]*)?' | sort -u
+
+# 3) Still empty? ffuf a focused API wordlist. Repeat with /api/FUZZ or /FUZZ if the prefix differs.
+ffuf -u "$BASE/v1/FUZZ" -w /usr/share/seclists/Discovery/Web-Content/api/api-endpoints.txt -mc 200,201,204,301,302,401,403,405`,
     alive: "200 and a paths object, a Swagger UI, or a short list of /api routes from the script.",
     dead: "404 on every doc path and the script has no /api. There may still be one endpoint linked from the page. There is not a hidden API to brute.",
     next: "Read the paths. Note which ones say security or bearer. Those are the requests you replay. A spec with forty routes is not forty bugs.",
