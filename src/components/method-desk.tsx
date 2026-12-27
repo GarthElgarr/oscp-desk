@@ -289,6 +289,7 @@ const PLACES: SearchHit[] = [
   { key: "ad", label: "BloodHound, Certipy, Kerbrute", section: "Builders", anchor: "builder-ad", tool: "ad", blob: "bloodhound certipy kerbrute adcs shadow spray userenum" },
   { key: "basic", label: "Base64 user and password", section: "Passwords", anchor: "builder-basic", tool: "basic", blob: "base64 basic auth delimiter burp username password" },
   { key: "mail", label: "Mail client", section: "Services", anchor: "builder-mail", tool: "mail", blob: "smtp pop3 imap starttls stls ehlo vrfy mail client" },
+  { key: "dorks", label: "Google Dorks", section: "Builders", anchor: "builder-dorks", tool: "dorks", blob: "google dorks dork site filetype inurl intitle intext recon" },
 ];
 
 function hitScore(label: string, value: string): number {
@@ -555,6 +556,7 @@ export function MethodDesk() {
     want("mail", section === "Services");
     want("adhour", section === "Active Directory");
     want("bof", section === "Windows");
+    want("dorks", false);
     return tools;
   }, [section]);
 
@@ -893,7 +895,7 @@ export function MethodDesk() {
           />
           <SectionButton
             label="Builders"
-            count={24}
+            count={25}
             active={section === "Builders"}
             onClick={() => setSection("Builders")}
           />

@@ -32,3 +32,20 @@ test("the nxc card builds -M lsassy for the SMB LSASS action", () => {
   assert.match(builders, /lsassy: "-M lsassy dumps credentials from LSASS\. You already need to be admin\."/);
   assert.equal(builders.includes('id: "lsassy", label: "Dump LSASS", protocols: ["ldap"'), false);
 });
+
+test("the Google Dorks builder is registered on the Builders tab", () => {
+  const builders = readFileSync(new URL("../components/tool-builders.tsx", import.meta.url), "utf8");
+  assert.match(builders, /"mail" \| "dorks"/);
+  assert.match(builders, /dorks: "dorks"/);
+  assert.match(builders, /GoogleDorksBuilder/);
+  const panel = readFileSync(new URL("../components/google-dorks-builder.tsx", import.meta.url), "utf8");
+  assert.match(panel, /id="builder-dorks"/);
+  assert.match(panel, /Open in Google/);
+  assert.match(panel, /target="_blank"/);
+  assert.match(panel, /rel="noopener noreferrer"/);
+  assert.match(panel, /placeholder="example.com"/);
+  const desk = readFileSync(new URL("../components/method-desk.tsx", import.meta.url), "utf8");
+  assert.match(desk, /\{ key: "dorks", label: "Google Dorks", section: "Builders", anchor: "builder-dorks", tool: "dorks"/);
+  assert.match(desk, /want\("dorks", false\)/);
+  assert.match(desk, /count=\{25\}/);
+});
