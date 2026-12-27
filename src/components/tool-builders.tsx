@@ -15,6 +15,7 @@ import { BasicList } from "@/components/basic-list";
 import { WfuzzBuilder } from "@/components/wfuzz-builder";
 import { FfufBuilder, DirBuilder, SmbBuilder, BofBuilder, SqliBuilder, AdHourBuilder, ClientSideBuilder } from "@/components/study-builders";
 import { SnmpBuilder } from "@/components/snmp-builder";
+import { SqlQueryBuilder } from "@/components/sql-query-builder";
 import { MailCard } from "@/components/mail-card";
 import { GoogleDorksBuilder } from "@/components/google-dorks-builder";
 import { LootPick } from "@/components/loot-card";
@@ -28,7 +29,7 @@ import { quoteHydraArg } from "@/lib/hydra-args";
 import { outputBasename, PLAIN_OUTPUT, sessionBasename } from "@/lib/output-name";
 import type { PortJump } from "@/lib/nmap-ports";
 
-export type ToolId = "msfvenom" | "identify" | "hashcat" | "john" | "hydra" | "nxc" | "local" | "udp" | "nmap" | "snmp" | "search" | "tunnel" | "wfuzz" | "impacket" | "ad" | "basic" | "ffuf" | "dirs" | "smb" | "bof" | "sqli" | "adhour" | "client" | "mail" | "dorks";
+export type ToolId = "msfvenom" | "identify" | "hashcat" | "john" | "hydra" | "nxc" | "local" | "udp" | "nmap" | "snmp" | "search" | "tunnel" | "wfuzz" | "impacket" | "ad" | "basic" | "ffuf" | "dirs" | "smb" | "bof" | "sqli" | "sql" | "adhour" | "client" | "mail" | "dorks";
 
 const LABELS: Record<ToolId, string> = {
   msfvenom: "msfvenom",
@@ -52,6 +53,7 @@ const LABELS: Record<ToolId, string> = {
   smb: "smb",
   bof: "bof",
   sqli: "sqli",
+  sql: "SQL Query",
   adhour: "AD hour",
   client: "client",
   mail: "mail",
@@ -2118,6 +2120,11 @@ export function Builders({ tools, tab, onTab, onJump }: { tools: ToolId[]; tab: 
       {current === "smb" ? <SmbBuilder /> : null}
       {current === "bof" ? <BofBuilder /> : null}
       {current === "sqli" ? <SqliBuilder /> : null}
+      {current === "sql" ? (
+        <div className="scroll-mt-4">
+          <SqlQueryBuilder />
+        </div>
+      ) : null}
       {current === "adhour" ? <AdHourBuilder /> : null}
       {current === "client" ? <ClientSideBuilder /> : null}
       {current === "mail" ? (

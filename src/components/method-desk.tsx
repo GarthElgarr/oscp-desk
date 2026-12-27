@@ -287,6 +287,7 @@ const PLACES: SearchHit[] = [
   { key: "smbclient", label: "smbclient builder", section: "Builders", anchor: "builder-smb", tool: "smb", blob: "smbclient smb shares list connect workgroup" },
   { key: "smbmap", label: "smbmap builder", section: "Builders", anchor: "builder-smb", tool: "smb", blob: "smbmap smb shares list download upload recursive" },
   { key: "ad", label: "BloodHound, Certipy, Kerbrute", section: "Builders", anchor: "builder-ad", tool: "ad", blob: "bloodhound certipy kerbrute adcs shadow spray userenum" },
+  { key: "sql", label: "SQL Query", section: "Builders", anchor: "builder-sql", tool: "sql", blob: "sql query select insert update delete mysql postgresql mssql sqlite" },
   { key: "basic", label: "Base64 user and password", section: "Passwords", anchor: "builder-basic", tool: "basic", blob: "base64 basic auth delimiter burp username password" },
   { key: "mail", label: "Mail client", section: "Services", anchor: "builder-mail", tool: "mail", blob: "smtp pop3 imap starttls stls ehlo vrfy mail client" },
   { key: "dorks", label: "Google Dorks", section: "Builders", anchor: "builder-dorks", tool: "dorks", blob: "google dorks dork site filetype inurl intitle intext recon" },
@@ -551,6 +552,7 @@ export function MethodDesk() {
     want("ffuf", section === "Web");
     want("dirs", section === "Web");
     want("sqli", section === "Web");
+    want("sql", false);
     want("client", section === "Web");
     want("smb", section === "Active Directory" || section === "Services");
     want("mail", section === "Services");
@@ -895,7 +897,7 @@ export function MethodDesk() {
           />
           <SectionButton
             label="Builders"
-            count={25}
+            count={26}
             active={section === "Builders"}
             onClick={() => setSection("Builders")}
           />

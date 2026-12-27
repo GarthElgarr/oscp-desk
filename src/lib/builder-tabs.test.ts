@@ -47,5 +47,5 @@ test("the Google Dorks builder is registered on the Builders tab", () => {
   const desk = readFileSync(new URL("../components/method-desk.tsx", import.meta.url), "utf8");
   assert.match(desk, /\{ key: "dorks", label: "Google Dorks", section: "Builders", anchor: "builder-dorks", tool: "dorks"/);
   assert.match(desk, /want\("dorks", false\)/);
-  assert.match(desk, /count=\{25\}/);
+  assert.match(desk, /count=\{26\}/);
 });
