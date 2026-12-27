@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Camera, Download, ExternalLink, FolderDown } from "lucide-react";
 import { ReportBackup } from "@/components/report-backup";
+import { ReportDiskAutosave } from "@/components/report-disk-autosave";
 import { REPORT_THEMES, resolveTheme } from "@/lib/report-theme";
 import {
   addShotMeta,
@@ -1355,6 +1356,17 @@ export function ReportWriter() {
         {error ? <p className="text-sm text-dead">{error}</p> : null}
         {notice ? <p className="text-sm text-muted">{notice}</p> : null}
         <ReportBackup
+          report={report}
+          shots={shots}
+          shotsReady={shotsReady}
+          onRestore={(next, nextShots) => {
+            setShots(nextShots);
+            setReport(next);
+            setOpenId(next.hosts[0]?.id ?? "");
+            setConfirmReset(false);
+          }}
+        />
+        <ReportDiskAutosave
           report={report}
           shots={shots}
           shotsReady={shotsReady}

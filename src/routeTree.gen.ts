@@ -23,6 +23,7 @@ import { Route as ApiJobsRouteImport } from './routes/api/jobs'
 import { Route as ApiMailRouteImport } from './routes/api/mail'
 import { Route as ApiNetTrafficRouteImport } from './routes/api/net-traffic'
 import { Route as ApiNmapRouteImport } from './routes/api/nmap'
+import { Route as ApiReportAutosaveRouteImport } from './routes/api/report-autosave'
 import { Route as ApiRunRouteImport } from './routes/api/run'
 import { Route as ApiSearchsploitRouteImport } from './routes/api/searchsploit'
 import { Route as ApiSnmpRouteImport } from './routes/api/snmp'
@@ -105,6 +106,11 @@ const ApiNmapRoute = ApiNmapRouteImport.update({
   path: '/api/nmap',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiReportAutosaveRoute = ApiReportAutosaveRouteImport.update({
+  id: '/api/report-autosave',
+  path: '/api/report-autosave',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiRunRoute = ApiRunRouteImport.update({
   id: '/api/run',
   path: '/api/run',
@@ -176,6 +182,7 @@ export interface FileRoutesByFullPath {
   '/api/mail': typeof ApiMailRoute
   '/api/net-traffic': typeof ApiNetTrafficRoute
   '/api/nmap': typeof ApiNmapRoute
+  '/api/report-autosave': typeof ApiReportAutosaveRoute
   '/api/run': typeof ApiRunRoute
   '/api/searchsploit': typeof ApiSearchsploitRoute
   '/api/snmp': typeof ApiSnmpRoute
@@ -203,6 +210,7 @@ export interface FileRoutesByTo {
   '/api/mail': typeof ApiMailRoute
   '/api/net-traffic': typeof ApiNetTrafficRoute
   '/api/nmap': typeof ApiNmapRoute
+  '/api/report-autosave': typeof ApiReportAutosaveRoute
   '/api/run': typeof ApiRunRoute
   '/api/searchsploit': typeof ApiSearchsploitRoute
   '/api/snmp': typeof ApiSnmpRoute
@@ -231,6 +239,7 @@ export interface FileRoutesById {
   '/api/mail': typeof ApiMailRoute
   '/api/net-traffic': typeof ApiNetTrafficRoute
   '/api/nmap': typeof ApiNmapRoute
+  '/api/report-autosave': typeof ApiReportAutosaveRoute
   '/api/run': typeof ApiRunRoute
   '/api/searchsploit': typeof ApiSearchsploitRoute
   '/api/snmp': typeof ApiSnmpRoute
@@ -260,6 +269,7 @@ export interface FileRouteTypes {
     | '/api/mail'
     | '/api/net-traffic'
     | '/api/nmap'
+    | '/api/report-autosave'
     | '/api/run'
     | '/api/searchsploit'
     | '/api/snmp'
@@ -287,6 +297,7 @@ export interface FileRouteTypes {
     | '/api/mail'
     | '/api/net-traffic'
     | '/api/nmap'
+    | '/api/report-autosave'
     | '/api/run'
     | '/api/searchsploit'
     | '/api/snmp'
@@ -314,6 +325,7 @@ export interface FileRouteTypes {
     | '/api/mail'
     | '/api/net-traffic'
     | '/api/nmap'
+    | '/api/report-autosave'
     | '/api/run'
     | '/api/searchsploit'
     | '/api/snmp'
@@ -342,6 +354,7 @@ export interface RootRouteChildren {
   ApiMailRoute: typeof ApiMailRoute
   ApiNetTrafficRoute: typeof ApiNetTrafficRoute
   ApiNmapRoute: typeof ApiNmapRoute
+  ApiReportAutosaveRoute: typeof ApiReportAutosaveRoute
   ApiRunRoute: typeof ApiRunRoute
   ApiSearchsploitRoute: typeof ApiSearchsploitRoute
   ApiSnmpRoute: typeof ApiSnmpRoute
@@ -455,6 +468,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiNmapRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/report-autosave': {
+      id: '/api/report-autosave'
+      path: '/api/report-autosave'
+      fullPath: '/api/report-autosave'
+      preLoaderRoute: typeof ApiReportAutosaveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/run': {
       id: '/api/run'
       path: '/api/run'
@@ -550,6 +570,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiMailRoute: ApiMailRoute,
   ApiNetTrafficRoute: ApiNetTrafficRoute,
   ApiNmapRoute: ApiNmapRoute,
+  ApiReportAutosaveRoute: ApiReportAutosaveRoute,
   ApiRunRoute: ApiRunRoute,
   ApiSearchsploitRoute: ApiSearchsploitRoute,
   ApiSnmpRoute: ApiSnmpRoute,
