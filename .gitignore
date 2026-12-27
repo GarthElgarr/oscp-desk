@@ -15,5 +15,6 @@ data/exam-ledger.json
 data/exam-ledger.json.bad*
 data/file-host-config.json
 data/pivot-arch.json
+data/report-autosave-config.json
 .DS_Store
 __pycache__/
