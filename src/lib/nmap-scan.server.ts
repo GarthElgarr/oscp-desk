@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { jobId, spawnLiveJob } from "./live-jobs.server.ts";
+import { defaultNmapOutputDir, nmapOutputDir } from "./nmap-output.server.ts";
 import { ensureToolDir } from "./output-path.ts";
 import { nmapEditedCommand, nmapExtra, nmapName, nmapPlan, nmapPorts, nmapProfile, nmapTarget, type NmapProfile } from "./nmap-scan.ts";
 import { examGuard } from "./scope-guard.server.ts";
@@ -14,7 +15,7 @@ const TIMEOUT_MS: Record<NmapProfile, number> = {
 };
 
 export function scansDir(): string {
-  return path.resolve(process.cwd(), "scans");
+  return defaultNmapOutputDir();
 }
 
 function asRoot(): boolean {
@@ -22,7 +23,7 @@ function asRoot(): boolean {
 }
 
 export function listScanNames(): string[] {
-  const dir = scansDir();
+  const dir = nmapOutputDir();
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((file) => file.endsWith(".xml") && nmapName(file.slice(0, -4)))
@@ -35,8 +36,9 @@ const SCAN_CAP = 2_000_000;
 function readScanFile(name: string, ext: "xml" | "nmap"): string | null {
   const safe = nmapName(name);
   if (!safe) return null;
-  const file = path.join(scansDir(), `${safe}.${ext}`);
-  if (!file.startsWith(`${scansDir()}${path.sep}`)) return null;
+  const dir = nmapOutputDir();
+  const file = path.join(dir, `${safe}.${ext}`);
+  if (!file.startsWith(`${dir}${path.sep}`)) return null;
   if (!existsSync(file)) return null;
   return readFileSync(file, "utf8").slice(0, SCAN_CAP);
 }
@@ -45,7 +47,7 @@ export function readScanXml(name: string): string | null {
   return readScanFile(name, "xml");
 }
 
-/** Normal nmap output, scans/<name>.nmap. Null when the name is unsafe or the file is missing. */
+/** Normal nmap output, <folder>/<name>.nmap. Null when the name is unsafe or the file is missing. */
 export function readScanNmap(name: string): string | null {
   return readScanFile(name, "nmap");
 }
@@ -73,7 +75,7 @@ export function nmapRequest(body: unknown): { command: string; bin: string; args
   }
   if ("error" in plan) return plan;
   const useSudo = plan.sudo && !asRoot();
-  const nmapArgs = plan.args.map((arg, index) => (plan.args[index - 1] === "-oA" ? path.join(scansDir(), name) : arg));
+  const nmapArgs = plan.args.map((arg, index) => (plan.args[index - 1] === "-oA" ? path.join(nmapOutputDir(), name) : arg));
   return {
     command: useSudo ? plan.command : plan.command.replace(/^sudo -n /, ""),
     bin: useSudo ? "sudo" : "nmap",
@@ -91,7 +93,9 @@ export function startNmapScan(
   cwd?: string,
 ): boolean {
   if (cwd) ensureToolDir(cwd);
-  else mkdirSync(scansDir(), { recursive: true });
+  mkdirSync(nmapOutputDir(), { recursive: true, mode: 0o700 });
+  const savedBase = path.join(nmapOutputDir(), meta.name);
+  const savedLabel = nmapOutputDir() === scansDir() ? `scans/${meta.name}` : savedBase;
   return spawnLiveJob({
     id: meta.id,
     tool: "nmap",
@@ -105,7 +109,7 @@ export function startNmapScan(
     maxOut: 800_000,
     missing: `${bin} was not found. On Kali, the install button includes nmap.\n`,
     doneLine: (code, stopped) =>
-      stopped ? "\n[stopped]\n" : `\n[nmap exit ${code ?? "unknown"}]\nSaved scans/${meta.name}.{nmap,xml,gnmap}\n`,
+      stopped ? "\n[stopped]\n" : `\n[nmap exit ${code ?? "unknown"}]\nSaved ${savedLabel}.{nmap,xml,gnmap}\n`,
   });
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getJobs, getJobsServer, subscribeJobs } from "@/lib/live-jobs";
 import { deskFetch } from "@/lib/desk-fetch";
+import { NMAP_OUTPUT_EVENT } from "@/lib/nmap-output";
 import { presentNmapReport } from "@/lib/nmap-report";
 import { OpenPortPills } from "@/components/open-port-pills";
 import { deskCard } from "@/lib/nmap-card";
@@ -85,6 +86,14 @@ export function NmapReports({
   useEffect(() => {
     loadList();
   }, [nmapStamp]);
+
+  useEffect(() => {
+    function refresh() {
+      loadList();
+    }
+    window.addEventListener(NMAP_OUTPUT_EVENT, refresh);
+    return () => window.removeEventListener(NMAP_OUTPUT_EVENT, refresh);
+  }, []);
 
   useEffect(() => {
     function refresh() {

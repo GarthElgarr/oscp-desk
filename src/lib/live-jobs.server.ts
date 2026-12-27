@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync, unlinkSync } from "node:fs";
 import path from "node:path";
+import { nmapOutputDir } from "./nmap-output.server.ts";
 import { writePrivateFile } from "./private-file.ts";
 import { redactStoredCommand, redactStoredOutput } from "./redact-command.ts";
 import { createTerminalFeed } from "./terminal-feed.ts";
@@ -331,10 +332,11 @@ export function removeJob(id: string): boolean {
 
 function deleteScanFiles(name: string) {
   if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,40}$/.test(name)) return;
-  const dir = path.resolve(process.cwd(), "scans");
+  const dir = nmapOutputDir();
   if (!existsSync(dir)) return;
   for (const ext of [".nmap", ".xml", ".gnmap"]) {
     const file = path.join(dir, `${name}${ext}`);
+    if (!file.startsWith(`${dir}${path.sep}`)) continue;
     if (existsSync(file)) unlinkSync(file);
   }
 }

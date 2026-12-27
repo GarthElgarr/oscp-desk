@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { scansDir } from "./nmap-scan.server";
+import { nmapOutputDir } from "./nmap-output.server";
 import { openJob, spawnLiveJob } from "./live-jobs.server";
 import { searchsploitArgsOk, searchsploitPlan } from "./searchsploit";
 
@@ -31,7 +31,7 @@ export function searchsploitRequest(body: unknown): { command: string; args: str
   if (!searchsploitArgsOk(plan.args)) return { error: "Those arguments are not a searchsploit command this desk will run." };
   const nmapArg = plan.args.indexOf("--nmap");
   if (nmapArg >= 0) {
-    const file = path.join(scansDir(), path.basename(plan.args[nmapArg + 1] ?? ""));
+    const file = path.join(nmapOutputDir(), path.basename(plan.args[nmapArg + 1] ?? ""));
     if (!existsSync(file)) return { error: "That saved scan has no XML yet. Run the scan first, or pick another name." };
     plan.args[nmapArg + 1] = file;
   }
