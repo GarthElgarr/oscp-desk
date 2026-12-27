@@ -1,7 +1,9 @@
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { JobList } from "@/components/job-list";
+import { deskFetch } from "@/lib/desk-fetch";
 import { getGlobals, getGlobalsServer, subscribeGlobals } from "@/lib/desk-globals";
 import { getJobs, getJobsServer, launchJob, subscribeJobs } from "@/lib/live-jobs";
+import { NMAP_OUTPUT_EVENT, nmapOutputStatusText, type NmapOutputState } from "@/lib/nmap-output";
 import { nmapEditedCommand, nmapExtra, nmapName, nmapPlan, nmapPorts, nmapTarget, type NmapProfile } from "@/lib/nmap-scan";
 import type { PortJump } from "@/lib/nmap-ports";
 import { useGlobalField } from "@/lib/use-global-field";
@@ -28,6 +30,56 @@ export function NmapScan({ onJump }: { onJump?: (jump: PortJump) => void }) {
   const commandEdited = useRef(false);
   const jobs = useSyncExternalStore(subscribeJobs, getJobs, getJobsServer);
   const starting = useRef(false);
+  const [folderDraft, setFolderDraft] = useState("");
+  const [outputState, setOutputState] = useState<NmapOutputState | null>(null);
+  const [folderError, setFolderError] = useState("");
+  const [folderBusy, setFolderBusy] = useState(false);
+
+  useEffect(() => {
+    let gone = false;
+    void deskFetch("/api/nmap?output=1", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body: NmapOutputState | null) => {
+        if (gone || !body || typeof body.folder !== "string") return;
+        setOutputState(body);
+        setFolderDraft(body.isCustom ? body.folder : "");
+      })
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, []);
+
+  async function saveFolder(reset: boolean) {
+    if (folderBusy) return;
+    setFolderBusy(true);
+    setFolderError("");
+    try {
+      const response = await deskFetch("/api/nmap", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(reset ? { action: "reset-folder" } : { action: "set-folder", folder: folderDraft }),
+      });
+      if (!response.ok) {
+        const text = (await response.text()).trim();
+        try {
+          const parsed = JSON.parse(text) as { error?: unknown };
+          setFolderError(typeof parsed.error === "string" && parsed.error ? parsed.error : text || "The save folder could not be set.");
+        } catch {
+          setFolderError(text || "The save folder could not be set.");
+        }
+        return;
+      }
+      const next = (await response.json()) as NmapOutputState;
+      setOutputState(next);
+      setFolderDraft(next.isCustom ? next.folder : "");
+      window.dispatchEvent(new Event(NMAP_OUTPUT_EVENT));
+    } catch {
+      setFolderError("The desk did not answer. Try again.");
+    } finally {
+      setFolderBusy(false);
+    }
+  }
 
   const host = nmapTarget(target);
   const parsedExtra = nmapExtra(extra);
@@ -84,7 +136,7 @@ export function NmapScan({ onJump }: { onJump?: (jump: PortJump) => void }) {
         <h2 className="text-lg font-semibold">nmap</h2>
         <p className="mt-1 text-sm text-muted">
           The four passes from the order of work. Quick and all-TCP can run together. Each scan keeps its own terminal.
-          The output name is the file: scans/name.nmap, .xml, and .gnmap. The saved XML is listed under this scanner.
+          The output name is the file: name.nmap, .xml, and .gnmap. The saved XML is listed under this scanner.
         </p>
       </div>
       <div className="grid gap-3 px-4 py-4 sm:grid-cols-2">
@@ -133,6 +185,41 @@ export function NmapScan({ onJump }: { onJump?: (jump: PortJump) => void }) {
           <span className="font-mono text-xs tracking-wide text-muted">CUSTOM FLAGS</span>
           <input className={control} value={extra} onChange={(event) => setExtra(event.target.value)} placeholder="-T4 --reason" spellCheck={false} />
         </label>
+        <div className="flex flex-col gap-2 sm:col-span-2">
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="font-mono text-xs tracking-wide text-muted">SAVE FOLDER</span>
+            <input
+              className={`${control} font-mono text-xs`}
+              value={folderDraft}
+              onChange={(event) => setFolderDraft(event.target.value)}
+              placeholder="~/exam/box1/scans"
+              spellCheck={false}
+              autoComplete="off"
+            />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void saveFolder(false)}
+              disabled={folderBusy}
+              className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-fg disabled:opacity-40"
+            >
+              Save folder
+            </button>
+            <button
+              type="button"
+              onClick={() => void saveFolder(true)}
+              disabled={folderBusy}
+              className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-fg disabled:opacity-40"
+            >
+              Reset to scans/
+            </button>
+          </div>
+          <p className="break-all font-mono text-xs text-muted">
+            {outputState ? nmapOutputStatusText(outputState) : "Default: scans/"}
+          </p>
+          {folderError ? <p className="text-sm text-dead">{folderError}</p> : null}
+        </div>
       </div>
       <div className="flex flex-col gap-3 px-4 pb-4">
         <label className="flex flex-col gap-1 text-sm">
