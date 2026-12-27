@@ -16,6 +16,7 @@ import { WfuzzBuilder } from "@/components/wfuzz-builder";
 import { FfufBuilder, DirBuilder, SmbBuilder, BofBuilder, SqliBuilder, AdHourBuilder, ClientSideBuilder } from "@/components/study-builders";
 import { SnmpBuilder } from "@/components/snmp-builder";
 import { MailCard } from "@/components/mail-card";
+import { GoogleDorksBuilder } from "@/components/google-dorks-builder";
 import { LootPick } from "@/components/loot-card";
 import { getLoot, getLootServer, HASH_KINDS, lootLines, lootPull, LOOT_HASHCAT, subscribeLoot, type LootKind } from "@/lib/loot";
 import { rdpPlan } from "@/lib/rdp-plan";
@@ -27,7 +28,7 @@ import { quoteHydraArg } from "@/lib/hydra-args";
 import { outputBasename, PLAIN_OUTPUT, sessionBasename } from "@/lib/output-name";
 import type { PortJump } from "@/lib/nmap-ports";
 
-export type ToolId = "msfvenom" | "identify" | "hashcat" | "john" | "hydra" | "nxc" | "local" | "udp" | "nmap" | "snmp" | "search" | "tunnel" | "wfuzz" | "impacket" | "ad" | "basic" | "ffuf" | "dirs" | "smb" | "bof" | "sqli" | "adhour" | "client" | "mail";
+export type ToolId = "msfvenom" | "identify" | "hashcat" | "john" | "hydra" | "nxc" | "local" | "udp" | "nmap" | "snmp" | "search" | "tunnel" | "wfuzz" | "impacket" | "ad" | "basic" | "ffuf" | "dirs" | "smb" | "bof" | "sqli" | "adhour" | "client" | "mail" | "dorks";
 
 const LABELS: Record<ToolId, string> = {
   msfvenom: "msfvenom",
@@ -54,6 +55,7 @@ const LABELS: Record<ToolId, string> = {
   adhour: "AD hour",
   client: "client",
   mail: "mail",
+  dorks: "dorks",
 };
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -2121,6 +2123,11 @@ export function Builders({ tools, tab, onTab, onJump }: { tools: ToolId[]; tab: 
       {current === "mail" ? (
         <div id="builder-mail" className="scroll-mt-4">
           <MailCard />
+        </div>
+      ) : null}
+      {current === "dorks" ? (
+        <div className="scroll-mt-4">
+          <GoogleDorksBuilder />
         </div>
       ) : null}
     </div>
