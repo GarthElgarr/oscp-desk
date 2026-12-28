@@ -145,6 +145,10 @@ describe("file host index", { concurrency: false }, () => {
       assert.match(remoteBody, /href="\/a%26b\.txt"/);
       assert.match(remoteBody, /a&amp;b\.txt/);
       assert.match(remoteBody, />download</);
+      assert.match(remoteBody, />Linux</);
+      assert.match(remoteBody, />Windows</);
+      assert.match(remoteBody, /data-os="linux"/);
+      assert.match(remoteBody, /data-os="windows"/);
       assert.match(remoteBody, /Kerberos Security/);
       assert.match(remoteBody, /<style>/);
       assert.doesNotMatch(remoteBody, /<h2>Connections<\/h2>/);
@@ -493,7 +497,12 @@ describe("file host index", { concurrency: false }, () => {
       assert.equal(remoteBody.match(/<script\b/gi)?.length, 1);
       assert.equal(remoteBody.match(/<\/script>/gi)?.length, 1);
       assert.equal(remoteBody.match(/<input\b/gi)?.length, 1);
-      assert.equal(remoteBody.match(/<button\b/gi)?.length, 1);
+      assert.equal(remoteBody.match(/<button\b/gi)?.length, 9);
+      assert.equal(remoteBody.match(/class="copy-cmd"/g)?.length, 8);
+      assert.match(remoteBody, /data-href="\/note\.txt"/);
+      assert.match(remoteBody, /data-name="note\.txt"/);
+      assert.match(remoteBody, /data-name="&lt;script&gt;\.txt"/);
+      assert.match(remoteBody, /data-href="\/%3Cscript%3E\.txt"/);
       assert.doesNotMatch(remoteBody, /<script\b[^>]*\bsrc\s*=/i);
       assert.doesNotMatch(remoteBody, /<link\b/i);
       assert.doesNotMatch(remoteBody, /<form\b/);
@@ -513,6 +522,12 @@ describe("file host index", { concurrency: false }, () => {
       assert.match(script, /Escape/);
       assert.match(script, /file-find/);
       assert.match(script, /matches/);
+      assert.match(script, /window\.location\.origin/);
+      assert.match(script, /navigator\.clipboard/);
+      assert.match(script, /execCommand\("copy"\)/);
+      assert.match(script, /curl -o /);
+      assert.match(script, /certutil -urlcache -split -f /);
+      assert.match(script, /copy-cmd/);
       assert.doesNotMatch(script, /innerHTML/);
       assert.doesNotMatch(script, /eval\(/);
       assert.equal(script.includes(dir), false);

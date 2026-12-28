@@ -9,12 +9,14 @@ import {
   type PivotAgentName,
   type PivotArchConfig,
 } from "@/lib/pivot-arch";
-import { uploadChoice, uploadChoiceKey } from "@/lib/upload-path";
+import { uploadChoice, uploadChoiceKey, uploadPublicPath } from "@/lib/upload-path";
 import {
   transferPlan,
   transferBundle,
   transferOsForFile,
   transferPortWarning,
+  deskFileUrl,
+  fileDownloadCommands,
   TRANSFER_PRESETS,
   type TransferClient,
   type TransferOs,
@@ -35,6 +37,34 @@ function formatSize(size: number): string {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+async function writeClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    /* Plain HTTP origins often block the clipboard API. */
+  }
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.top = "0";
+  area.style.left = "-9999px";
+  document.body.appendChild(area);
+  area.focus();
+  area.select();
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  }
+  document.body.removeChild(area);
+  return ok;
+}
+
 export function UploadsPanel() {
   const globals = useSyncExternalStore(subscribeGlobals, getGlobals, getGlobalsServer);
   useTunnelWatch();
@@ -47,6 +77,7 @@ export function UploadsPanel() {
   const [os, setOs] = useState<TransferOs>("windows");
   const [client, setClient] = useState<TransferClient>("certutil");
   const [copied, setCopied] = useState(false);
+  const [copiedRow, setCopiedRow] = useState("");
   const [busy, setBusy] = useState("");
   const [customDraft, setCustomDraft] = useState("");
   const [draftDirty, setDraftDirty] = useState(false);
@@ -283,13 +314,23 @@ export function UploadsPanel() {
 
   async function copy() {
     if (!ready) return;
-    try {
-      await navigator.clipboard.writeText(plan.command);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1200);
-    } catch {
+    const ok = await writeClipboard(plan.command);
+    if (!ok) {
       setCopied(false);
+      return;
     }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1200);
+  }
+
+  async function copyRow(key: string, command: string) {
+    const ok = await writeClipboard(command);
+    if (!ok) {
+      setCopiedRow("");
+      return;
+    }
+    setCopiedRow(key);
+    window.setTimeout(() => setCopiedRow((current) => (current === key ? "" : current)), 1200);
   }
 
   return (
@@ -476,6 +517,48 @@ export function UploadsPanel() {
               The folder is empty. The standard files did not download. Press Update standard files,
               or copy a file in and refresh.
             </p>
+          ) : null}
+          {listing && listing.files.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              <p className="font-mono text-xs tracking-wide text-muted">FILES</p>
+              <ul className="flex flex-col gap-2">
+                {listing.files.map((item) => {
+                  const key = uploadChoiceKey(item.source, item.name);
+                  const url = deskFileUrl(host, port, uploadPublicPath(item.source, item.name));
+                  const commands = url ? fileDownloadCommands(url, item.name) : null;
+                  return (
+                    <li
+                      key={key}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border px-3 py-2"
+                    >
+                      <span className="min-w-0 break-all font-mono text-xs text-fg">
+                        {item.source} · {item.name} ({formatSize(item.size)})
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={!commands}
+                          title={commands?.linux ?? "Set the tun0 address and port first."}
+                          onClick={() => commands && void copyRow(`${key}:linux`, commands.linux)}
+                          className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-xs text-fg disabled:opacity-40"
+                        >
+                          {copiedRow === `${key}:linux` ? "Copied" : "Linux"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!commands}
+                          title={commands?.windows ?? "Set the tun0 address and port first."}
+                          onClick={() => commands && void copyRow(`${key}:windows`, commands.windows)}
+                          className="inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-xs text-fg disabled:opacity-40"
+                        >
+                          {copiedRow === `${key}:windows` ? "Copied" : "Windows"}
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           ) : null}
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="flex flex-col gap-1 text-sm sm:col-span-2">
