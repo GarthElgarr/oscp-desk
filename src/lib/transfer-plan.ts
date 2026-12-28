@@ -24,6 +24,159 @@ function safeRel(file: string): { rel: string; base: string } | null {
   return { rel: parts.join("/"), base };
 }
 
+/** POSIX single quotes. A quote inside the value is closed, escaped, and reopened. */
+export function posixShellQuote(value: string): string {
+  return `'${value.replaceAll("'", `'\\''`)}'`;
+}
+
+/** cmd.exe double quotes. An interior quote is doubled. */
+export function windowsCmdQuote(value: string): string {
+  return `"${value.replaceAll('"', '""')}"`;
+}
+
+function downloadBaseName(filename: string): string {
+  const parts = filename.replaceAll("\\", "/").split("/").filter((part) => part.length > 0);
+  return parts[parts.length - 1] ?? filename;
+}
+
+function encodePublicPath(publicPath: string): string | null {
+  const parts = publicPath.trim().split("/").filter((part) => part.length > 0);
+  if (parts.length === 0) return null;
+  if (parts.some((part) => part === "." || part === ".." || part.includes("\0"))) return null;
+  return parts.map((part) => encodeURIComponent(part)).join("/");
+}
+
+/** Live file URL from the page origin the viewer opened, including LAN IP or localhost. */
+export function originFileUrl(origin: string, href: string): string | null {
+  const base = origin.trim();
+  if (!/^https?:\/\/[^/\s]+$/i.test(base)) return null;
+  let path = href.trim();
+  if (!path) return null;
+  if (!path.startsWith("/")) path = `/${path}`;
+  if (path.includes("\\") || path.includes("\0") || path.includes("://")) return null;
+  try {
+    const url = new URL(path, `${base}/`);
+    if (url.origin !== new URL(base).origin) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+/** Desk transfer URL. The host is the address the target can reach. */
+export function deskFileUrl(host: string, port: string, publicPath: string): string | null {
+  const named = hostOrIp(host.trim());
+  if (!named) return null;
+  if (named === "127.0.0.1" || named === "localhost" || named === "0.0.0.0" || named.startsWith("127.")) return null;
+  if (!/^\d{1,5}$/.test(port.trim())) return null;
+  const n = Number(port);
+  if (n < 1 || n > 65535) return null;
+  const encoded = encodePublicPath(publicPath);
+  if (!encoded) return null;
+  return `http://${named}:${String(n)}/${encoded}`;
+}
+
+/** Linux curl save into /tmp, matching the desk transfer commands. */
+export function linuxFileDownloadCommand(url: string, filename: string): string {
+  const dest = `/tmp/${downloadBaseName(filename)}`;
+  return `curl -o ${posixShellQuote(dest)} ${posixShellQuote(url)}`;
+}
+
+/** Windows certutil save into Public, matching the desk transfer commands. */
+export function windowsFileDownloadCommand(url: string, filename: string): string {
+  const dest = `C:\\Users\\Public\\${downloadBaseName(filename)}`;
+  return `certutil -urlcache -split -f ${windowsCmdQuote(url)} ${windowsCmdQuote(dest)}`;
+}
+
+export function fileDownloadCommands(url: string, filename: string): { linux: string; windows: string } {
+  return {
+    linux: linuxFileDownloadCommand(url, filename),
+    windows: windowsFileDownloadCommand(url, filename),
+  };
+}
+
+/**
+ * Inline copy handler for the port-80 file host.
+ * The URL is built from the page origin so a VPN or LAN address stays exact.
+ * No absolute URL is written into the HTML.
+ */
+export const FILE_HOST_COPY_SCRIPT = `(function () {
+  function posixQuote(value) {
+    return "'" + String(value).split("'").join("'\\\\''") + "'";
+  }
+  function cmdQuote(value) {
+    return '"' + String(value).split('"').join('""') + '"';
+  }
+  function baseName(name) {
+    var parts = String(name).replace(/\\\\/g, "/").split("/");
+    var last = "";
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i]) last = parts[i];
+    }
+    return last || String(name);
+  }
+  function fileUrl(href) {
+    var origin = window.location.origin;
+    if (!origin) origin = window.location.protocol + "//" + window.location.host;
+    var path = String(href || "");
+    if (path.charAt(0) !== "/") path = "/" + path;
+    return origin + path;
+  }
+  function linuxCommand(url, name) {
+    return "curl -o " + posixQuote("/tmp/" + baseName(name)) + " " + posixQuote(url);
+  }
+  function windowsCommand(url, name) {
+    return "certutil -urlcache -split -f " + cmdQuote(url) + " " + cmdQuote("C:\\\\Users\\\\Public\\\\" + baseName(name));
+  }
+  function copyText(text) {
+    function fallback() {
+      var area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.top = "0";
+      area.style.left = "-9999px";
+      document.body.appendChild(area);
+      area.focus();
+      area.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (err) { ok = false; }
+      document.body.removeChild(area);
+      return ok;
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).then(function () { return true; }).catch(function () { return fallback(); });
+    }
+    return Promise.resolve(fallback());
+  }
+  function commandFor(button) {
+    var href = button.getAttribute("data-href") || "";
+    var name = button.getAttribute("data-name") || "";
+    var os = button.getAttribute("data-os") || "";
+    var url = fileUrl(href);
+    return os === "windows" ? windowsCommand(url, name) : linuxCommand(url, name);
+  }
+  function paintTitles() {
+    var buttons = document.querySelectorAll("button.copy-cmd");
+    for (var i = 0; i < buttons.length; i++) {
+      buttons[i].setAttribute("title", commandFor(buttons[i]));
+    }
+  }
+  paintTitles();
+  document.addEventListener("click", function (event) {
+    var node = event.target;
+    var button = node && node.closest ? node.closest("button.copy-cmd") : null;
+    if (!button) return;
+    var command = commandFor(button);
+    var label = button.getAttribute("data-label") || "Copy";
+    copyText(command).then(function (ok) {
+      if (!ok) return;
+      button.textContent = "Copied";
+      window.setTimeout(function () { button.textContent = label; }, 1200);
+    });
+  });
+})();`;
+
 export function transferPlan(input: {
   host: string;
   port: string;

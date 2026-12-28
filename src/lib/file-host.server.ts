@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { FILE_HOST_COPY_SCRIPT } from "./transfer-plan.ts";
 import { uploadPublicPath } from "./upload-path.ts";
 import {
   UPLOAD_BATCH_CAP,
@@ -145,9 +146,14 @@ function fileHref(file: UploadFile): string {
   return `/${encoded}`;
 }
 
+function copyButton(os: "linux" | "windows", link: string, name: string): string {
+  const label = os === "linux" ? "Linux" : "Windows";
+  return `<button type="button" class="copy-cmd" data-os="${os}" data-href="${escape(link)}" data-name="${escape(name)}" data-label="${label}">${label}</button>`;
+}
+
 function fileRow(file: UploadFile): string {
   const link = fileHref(file);
-  return `<tr><td><a href="${link}">${escape(file.name)}</a></td><td><span class="badge ${file.source}">${file.source}</span></td><td class="size">${file.size} bytes</td><td><a class="get" href="${link}">download</a></td></tr>`;
+  return `<tr><td><a href="${link}">${escape(file.name)}</a></td><td><span class="badge ${file.source}">${file.source}</span></td><td class="size">${file.size} bytes</td><td class="get-cell"><a class="get" href="${link}">download</a>${copyButton("linux", link, file.name)}${copyButton("windows", link, file.name)}</td></tr>`;
 }
 
 function formatWhen(iso: string): string {
@@ -218,6 +224,8 @@ a:hover { text-decoration: underline; }
 table.log { min-width: 44rem; }
 a.get { display: inline-block; border: 1px solid #3df0ff; color: #3df0ff; padding: 2px 8px; letter-spacing: 0.12em; text-transform: uppercase; font-size: 11px; }
 a.get:hover { background: rgba(61, 240, 255, 0.1); text-decoration: none; }
+td.get-cell { white-space: nowrap; }
+button.copy-cmd { margin-left: 6px; padding: 2px 8px; min-height: 0; }
 .empty { color: #8eaa9c; }
 .dir-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; margin: 0 0 8px; }
 code.dir { color: #e7f6ee; overflow-wrap: anywhere; }
@@ -401,7 +409,7 @@ function indexHtml(listing: HostedFiles, local: boolean, error: string): string 
   const controls = local ? localControls(listing, error) : "";
   const connections = local ? connectionsTable() : "";
   const bodyRows = `${rows}<tr id="file-find-empty" hidden><td class="empty" colspan="4">No files match.</td></tr>`;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>File transfer</title><style>${INDEX_STYLE}</style></head><body><div class="wrap"><div class="frame"><span class="tick tl"></span><span class="tick tr"></span><span class="tick bl"></span><span class="tick br"></span><header><div><p class="kicker">Kerberos Security</p><h1>File transfer</h1><p class="lede">These files are served for transfer. Default files stay at /name. Custom files are at /custom/name, and also at /name when the default folder does not already have that file.</p></div><p class="stamp">Kerberos Security</p></header>${controls}<h2>Files</h2>${fileFinder(listing.files.length)}<div class="scroll"><table id="files"><thead><tr><th>Name</th><th>Folder</th><th>Size</th><th>Get</th></tr></thead><tbody>${bodyRows}</tbody></table></div>${connections}<footer><span>Kerberos Security</span><span>File host</span></footer></div></div><script>${FILE_FIND_SCRIPT}</script></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>File transfer</title><style>${INDEX_STYLE}</style></head><body><div class="wrap"><div class="frame"><span class="tick tl"></span><span class="tick tr"></span><span class="tick bl"></span><span class="tick br"></span><header><div><p class="kicker">Kerberos Security</p><h1>File transfer</h1><p class="lede">These files are served for transfer. Default files stay at /name. Custom files are at /custom/name, and also at /name when the default folder does not already have that file.</p></div><p class="stamp">Kerberos Security</p></header>${controls}<h2>Files</h2>${fileFinder(listing.files.length)}<div class="scroll"><table id="files"><thead><tr><th>Name</th><th>Folder</th><th>Size</th><th>Get</th></tr></thead><tbody>${bodyRows}</tbody></table></div>${connections}<footer><span>Kerberos Security</span><span>File host</span></footer></div></div><script>${FILE_FIND_SCRIPT}${FILE_HOST_COPY_SCRIPT}</script></body></html>`;
 }
 
 function remember(
