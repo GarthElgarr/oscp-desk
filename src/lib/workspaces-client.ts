@@ -1,5 +1,6 @@
 /** Browser side of per-target workspaces: live store reloads and the switcher state. */
 
+import { reloadCoverageDismissals } from "./coverage-dismiss.ts";
 import { reloadGlobals } from "./desk-globals.ts";
 import { reloadExamFlags } from "./exam-flags.ts";
 import { reloadExamTimeline } from "./exam-timeline.ts";
@@ -89,6 +90,7 @@ function reloadLiveStores() {
   reloadGlobals();
   reloadExamFlags();
   reloadExamTimeline();
+  reloadCoverageDismissals();
 }
 
 function announce() {

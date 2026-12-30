@@ -80,6 +80,15 @@ import {
   parseExamTimeline,
   type ExamTimeline,
 } from "./exam-timeline.ts";
+import {
+  coverageDismissalsHaveAny,
+  emptyCoverageDismissals,
+  parseCoverageDismissals,
+  readCoverageDismissals,
+  reloadCoverageDismissals,
+  writeCoverageDismissals,
+  type CoverageDismissals,
+} from "./coverage-dismiss.ts";
 import { reloadExam } from "./exam-lock.ts";
 import {
   WORKSPACE_EVENT,
@@ -121,6 +130,7 @@ export type DeskBackupSection =
   | "examFlags"
   | "examTimeline"
   | "workspaces";
+  | "coverageDismissals";
 
 export type DeskBackupV2 = {
   schemaVersion: number;
@@ -138,6 +148,7 @@ export type DeskBackupV2 = {
   examFlags?: ExamFlagTracker;
   examTimeline?: ExamTimeline;
   workspaces?: WorkspaceDoc;
+  coverageDismissals?: CoverageDismissals;
 };
 
 export type DeskBackupExport = {
@@ -169,6 +180,7 @@ const SECTION_LABEL: Record<DeskBackupSection, string> = {
   examFlags: "exam flags",
   examTimeline: "exam time tracker",
   workspaces: "workspaces",
+  coverageDismissals: "coverage dismissals",
 };
 
 function joinAnd(parts: string[]): string {
@@ -319,6 +331,9 @@ function includedSections(backup: DeskBackupV2): DeskBackupSection[] {
   if (backup.examFlags && examFlagsHaveAny(backup.examFlags)) included.push("examFlags");
   if (backup.examTimeline && timelineHasAny(backup.examTimeline)) included.push("examTimeline");
   if (backup.workspaces && workspacesHaveAny(backup.workspaces)) included.push("workspaces");
+  if (backup.coverageDismissals && coverageDismissalsHaveAny(backup.coverageDismissals)) {
+    included.push("coverageDismissals");
+  }
   return included;
 }
 
@@ -342,6 +357,7 @@ export function buildDeskBackup(storage: StorageLike, when: Date): DeskBackupExp
   const examFlags = readExamFlags(storage);
   const examTimeline = readExamTimeline(storage);
   const workspaces = snapshotWorkspaces(storage);
+  const coverageDismissals = readCoverageDismissals(storage);
   const backup: DeskBackupV2 = {
     schemaVersion: DESK_BACKUP_SCHEMA,
     app: DESK_BACKUP_APP,
@@ -358,6 +374,7 @@ export function buildDeskBackup(storage: StorageLike, when: Date): DeskBackupExp
     examFlags,
     examTimeline,
     workspaces,
+    coverageDismissals,
   };
   return {
     filename: backupFilename(when),
@@ -379,6 +396,7 @@ function notifyLiveStores(restored: DeskBackupSection[]) {
   }
   if (restored.includes("examFlags")) reloadExamFlags();
   if (restored.includes("examTimeline")) reloadExamTimeline();
+  if (restored.includes("coverageDismissals")) reloadCoverageDismissals();
   if (restored.includes("report")) {
     window.dispatchEvent(new Event(REPORT_EXTERNAL_EVENT));
   }
@@ -536,6 +554,14 @@ function applyV2(storage: StorageLike, row: Record<string, unknown>): DeskBackup
   if (row.workspaces !== undefined && !workspaces.restored) skipped.push("workspaces");
   else restored.push("workspaces");
   void dropRemovedWorkspaceRuns(workspaces.removed);
+  if (row.coverageDismissals !== undefined) {
+    const coverageDismissals = parseCoverageDismissals(row.coverageDismissals);
+    if (!coverageDismissals) skipped.push("coverageDismissals");
+    else {
+      writeCoverageDismissals(storage, coverageDismissals);
+      restored.push("coverageDismissals");
+    }
+  }
 
   notifyLiveStores(restored);
   return { ok: true, restored, skipped, legacy: false };
@@ -574,7 +600,8 @@ export function importDeskBackup(raw: string, storage: StorageLike | null = brow
     row.loot !== undefined ||
     row.ticks !== undefined ||
     row.examFlags !== undefined ||
-    row.examTimeline !== undefined;
+    row.examTimeline !== undefined ||
+    row.coverageDismissals !== undefined;
   if (!looksV2) return { ok: false, error: "That file is not a desk backup." };
 
   if (row.app !== undefined && row.app !== DESK_BACKUP_APP) {
@@ -602,6 +629,7 @@ export function exportDeskBackup(when = new Date()): DeskBackupExport {
       preferences: emptyPreferences(),
       examFlags: emptyExamFlags(),
       examTimeline: emptyExamTimeline(),
+      coverageDismissals: emptyCoverageDismissals(),
     };
     return { filename: backupFilename(when), json: JSON.stringify(empty, null, 2), backup: empty, included: [] };
   }

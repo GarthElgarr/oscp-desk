@@ -1,7 +1,7 @@
 /**
  * Per-target workspaces. Each workspace keeps its own Target IP, notes, loot,
  * exam flag tracker, exam time tracker, methodology ticks, unsure marks, the
- * AD hour checklist, searchsploit notes, and saved runs. Everything else on the
+ * AD hour checklist, coverage nudge dismissals, searchsploit notes, and saved runs. Everything else on the
  * desk (custom cards, edits, layout, colors, Kali IP, interface, exam lock,
  * the report) is shared.
  *
@@ -18,6 +18,7 @@ import { EXAM_TIMELINE_KEY } from "./exam-timeline.ts";
 import { LOOT_STORE_KEY } from "./loot.ts";
 import { NOTES_STORE_KEY } from "./notes.ts";
 import { SEARCH_INTEREST_KEY, SEARCH_NOTES_KEY } from "./desk-prefs.ts";
+import { COVERAGE_DISMISS_KEY } from "./coverage-dismiss.ts";
 
 export const WORKSPACES_KEY = "oscp-desk-workspaces-v1";
 export const WORKSPACE_EVENT = "oscp-desk-workspace-changed";
@@ -38,6 +39,7 @@ export const WORKSPACE_KEYS = [
   AD_HOUR_KEY,
   SEARCH_NOTES_KEY,
   SEARCH_INTEREST_KEY,
+  COVERAGE_DISMISS_KEY,
 ] as const;
 
 /** Snapshot field for the Target IP, which lives inside the shared desk globals. */

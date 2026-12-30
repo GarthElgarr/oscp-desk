@@ -136,7 +136,7 @@ export function WorkspaceSwitcher() {
       {mode === "delete" ? (
         <div className="mt-3 rounded-lg border border-border bg-raised px-3 py-2" data-workspace-delete-confirm>
           <p className="text-sm text-fg">
-            Delete workspace {active.name}? Its Target IP, notes, loot, flags, ticks, time tracker, and saved runs go with it. Other workspaces stay.
+            Delete workspace {active.name}? Its Target IP, notes, loot, flags, ticks, coverage dismissals, time tracker, and saved runs go with it. Other workspaces stay.
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" className={btn} disabled={busy} onClick={() => void confirmDelete()}>
@@ -149,7 +149,7 @@ export function WorkspaceSwitcher() {
         </div>
       ) : null}
       <p className="mt-2 text-sm text-muted">
-        Each workspace keeps its own Target IP, notes, loot, exam flags, ticks, time tracker, and saved runs. Custom cards, layout, colors, Kali IP, exam lock, and the report are shared.
+        Each workspace keeps its own Target IP, notes, loot, exam flags, ticks, coverage dismissals, time tracker, and saved runs. Custom cards, layout, colors, Kali IP, exam lock, and the report are shared.
       </p>
       {note ? (
         <p className={"mt-1 text-sm " + (bad ? "text-dead" : "text-muted")} role="status">
