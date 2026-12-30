@@ -129,7 +129,7 @@ export type DeskBackupSection =
   | "preferences"
   | "examFlags"
   | "examTimeline"
-  | "workspaces";
+  | "workspaces"
   | "coverageDismissals";
 
 export type DeskBackupV2 = {
