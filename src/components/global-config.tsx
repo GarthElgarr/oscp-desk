@@ -6,6 +6,7 @@ import { getExam, getExamServer, setExam, subscribeExam } from "@/lib/exam-lock"
 import { examAttemptLocked, ipInScope, LEDGER_RESET_SHELL, ledgerPristine, type ExamHost, type ExamLedger } from "@/lib/exam-ledger";
 import { blankReport, loadReport, publishReport, sendHostToReport } from "@/lib/report-model";
 import { ExamFlagTracker } from "@/components/exam-flag-tracker";
+import { ExamTimeTracker } from "@/components/exam-time-tracker";
 import { examClock, formatLeft, passRule } from "@/lib/exam-rules";
 import { previewPathPrefix } from "@/lib/preview-path-prefix";
 import { hostOrIp } from "@/lib/scope-target";
@@ -653,6 +654,7 @@ export function GlobalConfig({ onBloodHound }: { onBloodHound?: () => void }) {
           </button>
         ) : null}
         <ExamFlagTracker />
+        <ExamTimeTracker />
         <div className="mt-4 border-t border-border pt-3">
           <p className="font-mono text-xs tracking-wide text-primary">SCOPE</p>
           <p className="mt-1 text-sm text-muted">The machines for this sitting. A list of hosts, or one subnet no wider than /24. The ledger is stored on this desk, not only in the browser.</p>
