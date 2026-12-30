@@ -297,6 +297,19 @@ button.warn:hover { background: rgba(212, 160, 84, 0.1); }
 .finder input[type="search"]::placeholder { color: #5d756a; }
 .finder input[type="search"]::-webkit-search-cancel-button,
 .finder input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
+.finder a.refresh {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  color: #3df0ff;
+  border: 1px solid #3df0ff;
+  padding: 6px 12px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-size: 11px;
+  text-decoration: none;
+}
+.finder a.refresh:hover { background: rgba(61, 240, 255, 0.1); }
 .find-count { margin: 0; color: #8eaa9c; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; white-space: nowrap; }
 tr[hidden] { display: none; }
 footer { display: flex; justify-content: space-between; gap: 12px; margin: 22px 0 8px; padding-top: 12px; border-top: 1px solid #1a3c36; color: #8eaa9c; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; }
@@ -398,8 +411,16 @@ function fileCountLabel(total: number): string {
   return total === 1 ? "1 file" : `${total} files`;
 }
 
+/**
+ * Reloads the page with a plain GET, so both folders are scanned again.
+ * The page is sent with Cache-Control: no-store, so the reload is never a cached copy.
+ */
+function fileRefresh(): string {
+  return `<a class="refresh" id="file-refresh" href="/">Refresh</a>`;
+}
+
 function fileFinder(total: number): string {
-  return `<div class="finder" role="search"><label for="file-find">Find</label><input id="file-find" type="search" placeholder="Name or folder" spellcheck="false" autocomplete="off" autocapitalize="off" enterkeyhint="search" aria-controls="files"><button type="button" id="file-find-clear">Clear</button><p class="find-count" id="file-find-count" aria-live="polite">${fileCountLabel(total)}</p></div>`;
+  return `<div class="finder" role="search"><label for="file-find">Find</label><input id="file-find" type="search" placeholder="Name or folder" spellcheck="false" autocomplete="off" autocapitalize="off" enterkeyhint="search" aria-controls="files"><button type="button" id="file-find-clear">Clear</button>${fileRefresh()}<p class="find-count" id="file-find-count" aria-live="polite">${fileCountLabel(total)}</p></div>`;
 }
 
 function indexHtml(listing: HostedFiles, local: boolean, error: string): string {

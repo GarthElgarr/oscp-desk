@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { Copy, RefreshCw } from "lucide-react";
-import { listUploadFiles, updateStandardPeas, type UploadsListing } from "@/lib/uploads";
+import {
+  listUploadFiles,
+  refreshUploadFiles,
+  updateStandardPeas,
+  type UploadsListing,
+} from "@/lib/uploads";
 import {
   PIVOT_AGENT_ARCHES,
   PIVOT_AGENT_NAMES,
@@ -129,7 +134,7 @@ export function UploadsPanel() {
         const saved = await persistPivotArch(archRef.current);
         if (!saved) return;
       }
-      setListing(update ? await updateStandardPeas() : await listUploadFiles());
+      setListing(update ? await updateStandardPeas() : await refreshUploadFiles());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not read the folder");
     } finally {
