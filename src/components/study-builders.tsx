@@ -252,6 +252,15 @@ export function SmbBuilder() {
   );
 }
 
+const BOF_STEP_TITLES = [
+  "Spike the input",
+  "Find the offset",
+  "Bad characters",
+  "Find JMP ESP",
+  "Shellcode",
+  "Python template",
+] as const;
+
 export function BofBuilder() {
   const globals = useSyncExternalStore(subscribeGlobals, getGlobals, getGlobalsServer);
   const [lhost, setLhost] = useGlobalField(globals.localIp);
@@ -265,7 +274,20 @@ export function BofBuilder() {
         <Field label="LPORT"><input className={control} value={lport} onChange={(e) => setLport(e.target.value)} /></Field>
         <Field label="OFFSET"><input className={control} value={offset} onChange={(e) => setOffset(e.target.value)} placeholder="from pattern_offset" /></Field>
       </div>
-      {"error" in plan ? <p className="text-sm text-dead">{plan.error}</p> : plan.steps.map((step) => (
+      {"error" in plan ? (
+        <div className="rounded-lg border border-dashed border-border bg-surface px-4 py-3">
+          <p className="font-mono text-xs tracking-wide text-primary">Buffer overflow checklist</p>
+          <p className="mt-1 text-sm text-dead">{plan.error}</p>
+          <p className="mt-2 text-sm text-muted">
+            Fill in LHOST (and check LPORT and OFFSET) to show the six copy-only steps, in order:
+          </p>
+          <ol className="mt-2 grid list-decimal gap-1 pl-5 text-sm text-fg sm:grid-cols-2">
+            {BOF_STEP_TITLES.map((title) => (
+              <li key={title}>{title}</li>
+            ))}
+          </ol>
+        </div>
+      ) : plan.steps.map((step) => (
         <Shell key={step.id} title={step.title} blurb={`${step.look} Alive: ${step.alive} Dead: ${step.dead}`} command={step.command} why="Immunity Debugger with mona. !mona modules, then !mona jmp -r esp. The desk does not send this." error="" />
       ))}
     </div>

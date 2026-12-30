@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   DEFAULT_SQL_QUERY,
+  SQL_PRESETS,
+  sqlHighlight,
   sqlPreset,
+  sqlPresetQueryType,
   sqlQuery,
   type SqlDialect,
   type SqlQueryInput,
@@ -177,3 +180,22 @@ function presetSql(dialect: SqlDialect, preset: "databases" | "tables" | "descri
   if (!("sql" in built)) return "";
   return built.sql;
 }
+
+test("preset highlight matches the generated statement", () => {
+  // Clicking DELETE, then the Sample 10 rows preset: the preview is a SELECT,
+  // so SELECT (not DELETE) is the highlighted query type and the preset stays lit.
+  const afterPreset = sqlHighlight("delete", "sample");
+  assert.deepEqual(afterPreset, { queryType: "select", preset: "sample" });
+  for (const dialect of DIALECTS) {
+    for (const item of SQL_PRESETS) {
+      const sql = presetSql(dialect, item.id);
+      assert.equal(sqlPresetQueryType(item.id), "select");
+      assert.doesNotMatch(sql, /^(INSERT|UPDATE|DELETE)\b/);
+      assert.deepEqual(sqlHighlight("delete", item.id), { queryType: "select", preset: item.id });
+    }
+  }
+  // Clicking a query-type button clears the preset, so only that button stays lit.
+  for (const type of TYPES) {
+    assert.deepEqual(sqlHighlight(type, null), { queryType: type, preset: null });
+  }
+});

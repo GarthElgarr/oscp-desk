@@ -230,7 +230,7 @@ export function AiDesk() {
           </div>
         </header>
         <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[13.75rem_minmax(0,1fr)]">
-          <nav className="flex w-full min-w-0 gap-2 overflow-x-auto pb-1 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:flex-col lg:overflow-y-auto lg:pb-0">
+          <nav className="desk-scroll flex w-full min-w-0 gap-2 overflow-x-auto pb-1 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:flex-col lg:overflow-y-auto lg:pb-0">
             <SectionButton label="All" count={AI_TECHNIQUES.length} active={section === "All"} onClick={() => setSection("All")} />
             {AI_SECTIONS.map((name) => (
               <SectionButton key={name} label={name} count={counts.get(name) ?? 0} active={section === name} onClick={() => setSection(name)} />

@@ -6,7 +6,6 @@ import {
   NET_TRAFFIC_STYLE_DEFAULT,
   NET_TRAFFIC_STYLE_LABEL,
   arcPath,
-  blockHistogram,
   clampRatio,
   cycleNetTrafficStyle,
   eqLitSegments,
@@ -285,16 +284,13 @@ function GaugeDial({
   const valueEnd = gaugeValueAngle(ratio, start, 240);
   const needle = polarPoint(cx, cy, radius - 6, valueEnd);
   return (
-    <svg viewBox="0 0 72 58" width="72" height="58" role="img" aria-label={`${label} gauge`}>
+    <svg viewBox="0 0 72 54" width="72" height="54" role="img" aria-label={`${label} gauge`} className="block">
       <path d={arcPath(cx, cy, radius, start, end)} fill="none" stroke={GAUGE_TRACK} strokeWidth="5.5" strokeLinecap="round" />
       {ratio > 0 ? (
         <path d={arcPath(cx, cy, radius, start, valueEnd)} fill="none" stroke={color} strokeWidth="5.5" strokeLinecap="round" />
       ) : null}
       <line x1={cx} y1={cy} x2={needle.x} y2={needle.y} stroke={color} strokeWidth="1.4" />
       <circle cx={cx} cy={cy} r="2.2" fill={color} />
-      <text x={cx} y="55" textAnchor="middle" fill={color} fontSize="8" fontFamily="ui-monospace, monospace">
-        {label}
-      </text>
     </svg>
   );
 }
@@ -314,7 +310,10 @@ function GaugesView({
   return (
     <div className="mt-1.5">
       <div className="flex items-center justify-between gap-1">
-        <GaugeDial label="TX" value={rate.txBps} peak={txPeak} color="var(--color-primary)" />
+        <div className="flex shrink-0 flex-col items-center gap-0.5">
+          <span className="font-mono text-[10px] leading-3 text-primary">TX</span>
+          <GaugeDial label="TX" value={rate.txBps} peak={txPeak} color="var(--color-primary)" />
+        </div>
         <svg
           viewBox={`0 0 120 ${SPARK_H}`}
           width="100%"
@@ -343,13 +342,55 @@ function GaugesView({
             />
           ) : null}
         </svg>
-        <GaugeDial label="RX" value={rate.rxBps} peak={rxPeak} color="var(--color-alive)" />
+        <div className="flex shrink-0 flex-col items-center gap-0.5">
+          <span className="font-mono text-[10px] leading-3 text-alive">RX</span>
+          <GaugeDial label="RX" value={rate.rxBps} peak={rxPeak} color="var(--color-alive)" />
+        </div>
       </div>
-      <div className="mt-0.5 grid grid-cols-3 font-mono text-[10px] leading-4">
+      <div className="mt-2 grid grid-cols-3 border-t border-border pt-1.5 font-mono text-[10px] leading-4">
         <p className="text-primary">TX {formatBytesPerSec(rate.txBps)}</p>
         <p className="text-center text-muted">{formatPacketsPerSec(rate.txPps + rate.rxPps)}</p>
         <p className="text-right text-alive">RX {formatBytesPerSec(rate.rxBps)}</p>
       </div>
+    </div>
+  );
+}
+
+const PULSE_BARS = 16;
+const PULSE_BAR_H = 18;
+
+/**
+ * Terminal Pulse bars drawn as SVG rectangles rather than Unicode block glyphs
+ * (U+2581..U+2588). Some monospace fonts draw those glyphs as thin slivers or
+ * fall back to a font that does, which flattens the sparkline. Rectangles keep
+ * the same look everywhere and scale with the data.
+ */
+function PulseBars({ label, values, max, color }: { label: string; values: number[]; max: number; color: string }) {
+  const slice = lastSlices(values, PULSE_BARS);
+  const bars = slice.length ? slice : Array.from({ length: 12 }, () => 0);
+  const step = 7;
+  const barW = 5;
+  const width = PULSE_BARS * step;
+  return (
+    <div className="flex items-end gap-1.5">
+      <span className="w-5 shrink-0 leading-none" style={{ color }}>
+        {label}
+      </span>
+      <svg
+        viewBox={`0 0 ${width} ${PULSE_BAR_H}`}
+        width={width}
+        height={PULSE_BAR_H}
+        className="block max-w-full"
+        role="img"
+        aria-label={`${label} throughput bars`}
+      >
+        <line x1="0" y1={PULSE_BAR_H - 0.5} x2={width} y2={PULSE_BAR_H - 0.5} stroke={color} strokeOpacity="0.25" strokeWidth="1" />
+        {bars.map((value, index) => {
+          const ratio = clampRatio(value, max);
+          const h = Math.max(1.5, Math.round(ratio * (PULSE_BAR_H - 2) * 10) / 10);
+          return <rect key={index} x={index * step} y={PULSE_BAR_H - h} width={barW} height={h} fill={color} />;
+        })}
+      </svg>
     </div>
   );
 }
@@ -369,12 +410,10 @@ function TerminalView({
   const rxScale = Math.max(seriesPeak(rxSeries), 1);
   return (
     <div className="mt-1.5 rounded-sm border border-border bg-[#07110c] px-2 py-1.5 font-mono text-[11px] leading-5">
-      <p className="overflow-hidden whitespace-nowrap tracking-tight" style={{ color: LED_TX }}>
-        TX {blockHistogram(txSeries, txScale, 16)}
-      </p>
-      <p className="overflow-hidden whitespace-nowrap tracking-tight" style={{ color: LED_RX }}>
-        RX {blockHistogram(rxSeries, rxScale, 16)}
-      </p>
+      <div className="flex flex-col gap-1 py-0.5">
+        <PulseBars label="TX" values={txSeries} max={txScale} color={LED_TX} />
+        <PulseBars label="RX" values={rxSeries} max={rxScale} color={LED_RX} />
+      </div>
       <p style={{ color: LED_TX }}>TX {formatBytesPerSec(rate.txBps)}</p>
       <p style={{ color: LED_RX }}>RX {formatBytesPerSec(rate.rxBps)}</p>
       <p className="text-muted">PKT/s {formatPacketsPerSec(rate.txPps + rate.rxPps)}</p>
