@@ -73,6 +73,20 @@ export function sqlQuery(input: SqlQueryInput): { sql: string } | { error: strin
   return deleteSql(input, table);
 }
 
+/**
+ * Query type a preset writes. Every preset lists or reads data, so each one is a
+ * SELECT-style statement (or the dialect's SHOW / DESCRIBE / PRAGMA equivalent).
+ * The builder uses this so the highlighted QUERY button matches the preview.
+ */
+export function sqlPresetQueryType(_preset: SqlPresetId): SqlQueryType {
+  return "select";
+}
+
+/** Highlight state for the QUERY buttons and the preset buttons. */
+export function sqlHighlight(queryType: SqlQueryType, preset: SqlPresetId | null): { queryType: SqlQueryType; preset: SqlPresetId | null } {
+  return { queryType: preset ? sqlPresetQueryType(preset) : queryType, preset };
+}
+
 export function sqlPreset(dialect: SqlDialect, preset: SqlPresetId, tableName: string): { sql: string } | { error: string } {
   if (!DIALECTS.has(dialect)) return { error: "Pick MySQL, PostgreSQL, MSSQL, or SQLite." };
   if (!PRESETS.has(preset)) return { error: "That preset is not one this builder writes." };

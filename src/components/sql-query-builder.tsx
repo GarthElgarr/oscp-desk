@@ -5,7 +5,9 @@ import {
   SQL_DIALECTS,
   SQL_PRESETS,
   SQL_QUERY_TYPES,
+  sqlHighlight,
   sqlPreset,
+  sqlPresetQueryType,
   sqlQuery,
   type SqlDialect,
   type SqlOrderDir,
@@ -92,6 +94,7 @@ export function SqlQueryBuilder() {
       });
   const sql = "sql" in built ? built.sql : "";
   const error = "error" in built ? built.error : "";
+  const highlight = sqlHighlight(queryType, preset);
 
   function touch() {
     setPreset(null);
@@ -151,7 +154,7 @@ export function SqlQueryBuilder() {
         />
         <ChoiceRow
           label="QUERY"
-          value={queryType}
+          value={highlight.queryType}
           options={SQL_QUERY_TYPES}
           onChange={(id) => {
             setQueryType(id);
@@ -309,10 +312,14 @@ export function SqlQueryBuilder() {
             <button
               key={item.id}
               type="button"
-              onClick={() => setPreset(item.id)}
+              aria-pressed={highlight.preset === item.id}
+              onClick={() => {
+                setPreset(item.id);
+                setQueryType(sqlPresetQueryType(item.id));
+              }}
               className={
                 "inline-flex min-h-11 items-center rounded-lg border px-3 text-sm " +
-                (preset === item.id ? "border-primary bg-raised text-fg" : "border-border bg-bg text-muted")
+                (highlight.preset === item.id ? "border-primary bg-raised text-fg" : "border-border bg-bg text-muted")
               }
             >
               {item.label}

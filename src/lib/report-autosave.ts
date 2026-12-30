@@ -107,7 +107,7 @@ export function diskAutosaveStatusText(input: {
   nextAt: number | null;
   formatWhen: (when: string | number) => string;
 }): string {
-  if (!input.folder) return "No disk folder yet. Type an absolute path, such as ~/exam/report-backups.";
+  if (!input.folder) return "No disk folder yet. Type an absolute path, or one starting with ~/, such as ~/exam/report-backups.";
   const last =
     input.lastSlot && input.lastSavedAt
       ? `Last saved slot #${String(input.lastSlot).padStart(2, "0")}, ${input.formatWhen(input.lastSavedAt)}.`

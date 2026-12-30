@@ -2018,7 +2018,7 @@ export function Builders({ tools, tab, onTab, onJump }: { tools: ToolId[]; tab: 
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {tools.length > 1 ? (
-        <div className="flex gap-2 overflow-x-auto">
+        <div className="desk-tab-strip" role="group" aria-label="Builder tabs">
           {tools.map((id) => (
             <button
               key={id}

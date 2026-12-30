@@ -63,12 +63,12 @@ export function folderInsideRepo(folder: string, repoRoot = process.cwd()): bool
 export function validateAutosaveFolder(folder: string): { path: string } | { error: string } {
   if (folder.includes("\0")) return { error: "The folder path cannot contain a NUL byte." };
   const trimmed = folder.trim();
-  if (!trimmed) return { error: "Enter an absolute folder path, such as ~/exam/report-backups." };
+  if (!trimmed) return { error: "Enter an absolute folder path, or one starting with ~/, such as ~/exam/report-backups." };
   if (hasDotDot(trimmed)) return { error: "The folder path cannot contain .." };
   const expanded = expandHome(trimmed);
   if (hasDotDot(expanded)) return { error: "The folder path cannot contain .." };
   if (!path.isAbsolute(expanded)) {
-    return { error: "The save folder must be an absolute path, such as ~/exam/report-backups." };
+    return { error: "The save folder must be an absolute path, or start with ~/, such as ~/exam/report-backups." };
   }
   const resolved = path.resolve(expanded);
   if (resolved === path.parse(resolved).root) {
