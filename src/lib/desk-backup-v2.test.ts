@@ -277,6 +277,7 @@ test("a v2 backup round-trips every desk section and refreshes live stores", () 
     "preferences",
     "examFlags",
     "examTimeline",
+    "workspaces",
     "coverageDismissals",
   ]);
   assert.equal(cardTicks > 0, true);

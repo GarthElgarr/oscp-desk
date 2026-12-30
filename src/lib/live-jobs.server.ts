@@ -3,6 +3,8 @@ import { existsSync, readFileSync, readdirSync, statSync, unlinkSync } from "nod
 import path from "node:path";
 import { nmapOutputDir } from "./nmap-output.server.ts";
 import { writePrivateFile } from "./private-file.ts";
+import { requestWorkspaceId } from "./workspace-request.server.ts";
+import { DEFAULT_WORKSPACE_ID, isWorkspaceId } from "./workspaces.ts";
 import { redactStoredCommand, redactStoredOutput } from "./redact-command.ts";
 import { createTerminalFeed } from "./terminal-feed.ts";
 
@@ -16,6 +18,8 @@ export type LiveJob = {
   name: string;
   output: string;
   running: boolean;
+  /** Workspace that started this run. Missing on runs saved before workspaces existed. */
+  workspace?: string;
 };
 
 const MAX_RUNNING = 6;
@@ -114,6 +118,7 @@ function loadRuns() {
         name: typeof job.name === "string" ? job.name.slice(0, 48) : "",
         output: storedOutput,
         running: false,
+        ...(isWorkspaceId(job.workspace) ? { workspace: job.workspace } : {}),
       });
     }
     jobs.splice(0, jobs.length, ...loaded.slice(0, KEEP));
@@ -170,6 +175,7 @@ export function openJob(input: {
     name: (input.name ?? "").slice(0, 48),
     output: "",
     running: true,
+    workspace: requestWorkspaceId(),
   };
   remember(job);
   const maxOut = input.maxOut ?? 400_000;
@@ -400,3 +406,25 @@ export function clearScanFiles(root = process.cwd()): void {
 }
 
 loadRuns();
+
+/** Which workspace a saved run belongs to. Runs from before workspaces belong to the default one. */
+export function jobWorkspace(job: Pick<LiveJob, "workspace">): string {
+  return isWorkspaceId(job.workspace) ? job.workspace : DEFAULT_WORKSPACE_ID;
+}
+
+/**
+ * Remove finished runs that belong to the given workspaces. Refuses while one of
+ * those runs is still going. Install runs are shared and never removed here.
+ */
+export function removeWorkspaceRuns(ids: readonly string[]): boolean {
+  const wanted = new Set(ids.filter((id) => isWorkspaceId(id)));
+  if (wanted.size === 0) return true;
+  const mine = (job: LiveJob) => job.tool !== "install" && wanted.has(jobWorkspace(job));
+  if (jobs.some((job) => job.running && mine(job))) return false;
+  const next = jobs.filter((job) => !mine(job));
+  if (next.length !== jobs.length) {
+    jobs.splice(0, jobs.length, ...next);
+    writeRunsNow();
+  }
+  return true;
+}
