@@ -19,6 +19,7 @@ import {
   updateExamFlags,
   type AdMachineId,
 } from "@/lib/exam-flags";
+import { logCapturedFlags } from "@/lib/exam-timeline";
 
 const control = "min-h-11 w-full rounded-lg border border-border bg-bg px-3 text-sm text-fg outline-none";
 const flagControl = control + " font-mono text-xs";
@@ -27,6 +28,13 @@ const btn = "inline-flex min-h-11 items-center rounded-lg border border-border p
 /** Home panel for ticking captured exam flags. No timer and no point bar. */
 export function ExamFlagTracker() {
   const tracker = useSyncExternalStore(subscribeExamFlags, getExamFlags, getExamFlagsServer);
+
+  /** Save a tracker change, then log any flag that just went from open to captured. */
+  function saveTracker(next: typeof tracker) {
+    const before = tracker;
+    const after = updateExamFlags(next);
+    logCapturedFlags(before, after);
+  }
   const [confirmReset, setConfirmReset] = useState(false);
   const [status, setStatus] = useState("");
 
@@ -85,13 +93,13 @@ export function ExamFlagTracker() {
                   placeholder="hostname or IP"
                   spellCheck={false}
                   aria-label={`Standalone ${n} hostname or IP`}
-                  onChange={(event) => updateExamFlags(setStandaloneNote(tracker, slot, event.target.value))}
+                  onChange={(event) => saveTracker(setStandaloneNote(tracker, slot, event.target.value))}
                 />
                 <label className="inline-flex min-h-11 items-center gap-2 text-sm text-fg">
                   <input
                     type="checkbox"
                     checked={row.local}
-                    onChange={(event) => updateExamFlags(setStandaloneFlag(tracker, slot, "local", event.target.checked))}
+                    onChange={(event) => saveTracker(setStandaloneFlag(tracker, slot, "local", event.target.checked))}
                   />
                   local.txt
                 </label>
@@ -99,7 +107,7 @@ export function ExamFlagTracker() {
                   <input
                     type="checkbox"
                     checked={row.proof}
-                    onChange={(event) => updateExamFlags(setStandaloneFlag(tracker, slot, "proof", event.target.checked))}
+                    onChange={(event) => saveTracker(setStandaloneFlag(tracker, slot, "proof", event.target.checked))}
                   />
                   proof.txt
                 </label>
@@ -111,7 +119,7 @@ export function ExamFlagTracker() {
                   placeholder="paste local.txt"
                   spellCheck={false}
                   aria-label={`Standalone ${n} local.txt`}
-                  onChange={(event) => updateExamFlags(setStandaloneLocalValue(tracker, slot, event.target.value))}
+                  onChange={(event) => saveTracker(setStandaloneLocalValue(tracker, slot, event.target.value))}
                 />
                 <input
                   className={flagControl + " max-w-xs flex-1"}
@@ -119,7 +127,7 @@ export function ExamFlagTracker() {
                   placeholder="paste proof.txt"
                   spellCheck={false}
                   aria-label={`Standalone ${n} proof.txt`}
-                  onChange={(event) => updateExamFlags(setStandaloneProofValue(tracker, slot, event.target.value))}
+                  onChange={(event) => saveTracker(setStandaloneProofValue(tracker, slot, event.target.value))}
                 />
                 <button type="button" className={btn} onClick={() => sendRow(slot)}>
                   Send to report
@@ -149,13 +157,13 @@ export function ExamFlagTracker() {
                     placeholder="hostname or IP"
                     spellCheck={false}
                     aria-label={`${machine.label} hostname or IP`}
-                    onChange={(event) => updateExamFlags(setAdNote(tracker, machine.id, event.target.value))}
+                    onChange={(event) => saveTracker(setAdNote(tracker, machine.id, event.target.value))}
                   />
                   <label className="inline-flex min-h-11 items-center gap-2 text-sm text-fg">
                     <input
                       type="checkbox"
                       checked={row.proof}
-                      onChange={(event) => updateExamFlags(setAdProof(tracker, machine.id, event.target.checked))}
+                      onChange={(event) => saveTracker(setAdProof(tracker, machine.id, event.target.checked))}
                     />
                     proof.txt
                   </label>
@@ -167,7 +175,7 @@ export function ExamFlagTracker() {
                     placeholder="paste proof.txt"
                     spellCheck={false}
                     aria-label={`${machine.label} proof.txt`}
-                    onChange={(event) => updateExamFlags(setAdProofValue(tracker, machine.id, event.target.value))}
+                    onChange={(event) => saveTracker(setAdProofValue(tracker, machine.id, event.target.value))}
                   />
                   <button type="button" className={btn} onClick={() => sendRow(undefined, machine.id)}>
                     Send to report
