@@ -81,6 +81,14 @@ import {
   type ExamTimeline,
 } from "./exam-timeline.ts";
 import { reloadExam } from "./exam-lock.ts";
+import {
+  WORKSPACE_EVENT,
+  restoreWorkspacesFromBackup,
+  snapshotWorkspaces,
+  workspacesHaveAny,
+  type WorkspaceDoc,
+} from "./workspaces.ts";
+import { dropWorkspaceRuns } from "./workspace-runs.ts";
 import { LOOT_STORE_KEY, getLoot, parseStoredLoot, reloadLoot, replaceLoot, type LootItem } from "./loot.ts";
 import { reloadMatrixColor } from "./matrix-color.ts";
 import { NOTES_STORE_KEY, getNotes, migrateNotes, reloadNotes, replaceNotes, type BoxNote } from "./notes.ts";
@@ -111,7 +119,8 @@ export type DeskBackupSection =
   | "ticks"
   | "preferences"
   | "examFlags"
-  | "examTimeline";
+  | "examTimeline"
+  | "workspaces";
 
 export type DeskBackupV2 = {
   schemaVersion: number;
@@ -128,6 +137,7 @@ export type DeskBackupV2 = {
   preferences?: DeskPreferences;
   examFlags?: ExamFlagTracker;
   examTimeline?: ExamTimeline;
+  workspaces?: WorkspaceDoc;
 };
 
 export type DeskBackupExport = {
@@ -158,6 +168,7 @@ const SECTION_LABEL: Record<DeskBackupSection, string> = {
   preferences: "preferences",
   examFlags: "exam flags",
   examTimeline: "exam time tracker",
+  workspaces: "workspaces",
 };
 
 function joinAnd(parts: string[]): string {
@@ -307,6 +318,7 @@ function includedSections(backup: DeskBackupV2): DeskBackupSection[] {
   if (backup.preferences && preferencesHaveAny(backup.preferences)) included.push("preferences");
   if (backup.examFlags && examFlagsHaveAny(backup.examFlags)) included.push("examFlags");
   if (backup.examTimeline && timelineHasAny(backup.examTimeline)) included.push("examTimeline");
+  if (backup.workspaces && workspacesHaveAny(backup.workspaces)) included.push("workspaces");
   return included;
 }
 
@@ -329,6 +341,7 @@ export function buildDeskBackup(storage: StorageLike, when: Date): DeskBackupExp
   const preferences = readPreferences(storage);
   const examFlags = readExamFlags(storage);
   const examTimeline = readExamTimeline(storage);
+  const workspaces = snapshotWorkspaces(storage);
   const backup: DeskBackupV2 = {
     schemaVersion: DESK_BACKUP_SCHEMA,
     app: DESK_BACKUP_APP,
@@ -344,6 +357,7 @@ export function buildDeskBackup(storage: StorageLike, when: Date): DeskBackupExp
     preferences,
     examFlags,
     examTimeline,
+    workspaces,
   };
   return {
     filename: backupFilename(when),
@@ -369,6 +383,16 @@ function notifyLiveStores(restored: DeskBackupSection[]) {
     window.dispatchEvent(new Event(REPORT_EXTERNAL_EVENT));
   }
   window.dispatchEvent(new Event(DESK_BACKUP_EVENT));
+  if (restored.includes("workspaces")) window.dispatchEvent(new Event(WORKSPACE_EVENT));
+}
+
+async function dropRemovedWorkspaceRuns(removed: string[]) {
+  if (removed.length === 0 || typeof window === "undefined") return;
+  try {
+    await dropWorkspaceRuns(removed);
+  } catch {
+    /* saved runs for a removed workspace are hidden anyway */
+  }
 }
 
 function applyLegacy(storage: StorageLike, raw: string): DeskBackupImport {
@@ -507,6 +531,11 @@ function applyV2(storage: StorageLike, row: Record<string, unknown>): DeskBackup
       restored.push("examTimeline");
     }
   }
+
+  const workspaces = restoreWorkspacesFromBackup(storage, row.workspaces);
+  if (row.workspaces !== undefined && !workspaces.restored) skipped.push("workspaces");
+  else restored.push("workspaces");
+  void dropRemovedWorkspaceRuns(workspaces.removed);
 
   notifyLiveStores(restored);
   return { ok: true, restored, skipped, legacy: false };

@@ -12,6 +12,7 @@ import { previewPathPrefix } from "@/lib/preview-path-prefix";
 import { hostOrIp } from "@/lib/scope-target";
 import { backupSavedNote, exportDeskBackup } from "@/lib/desk-backup";
 import { newBoxConfirmNote, newBoxDoneNote, resetNewBox } from "@/lib/new-box";
+import { WorkspaceSwitcher } from "@/components/workspace-switcher";
 
 const control = "min-h-11 w-full rounded-lg border border-border bg-bg px-3 text-sm text-fg outline-none";
 const btn = "inline-flex min-h-11 items-center rounded-lg border border-border px-3 text-sm text-fg disabled:opacity-40";
@@ -492,6 +493,7 @@ export function GlobalConfig({ onBloodHound }: { onBloodHound?: () => void }) {
   const outside = Boolean(ledger && ledger.scope.length > 0 && target && !ipInScope(target, ledger.scope));
   return (
     <div className="mt-3">
+      <WorkspaceSwitcher />
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <div className="flex flex-col gap-1 text-sm">
           <span className="flex items-center justify-between gap-2">
