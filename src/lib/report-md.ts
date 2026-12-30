@@ -1,4 +1,5 @@
-import { BRAND_CONFIDENTIAL, BRAND_NAME, resolveTheme } from "./report-theme.ts";
+import { brandLinkMarkdown } from "./brand.ts";
+import { resolveTheme } from "./report-theme.ts";
 import {
   exportBlocks,
   figureCaption,
@@ -194,9 +195,9 @@ export function reportMarkdown(report: ExamReport): string {
   return [
     "# OSCP Exam Report",
     "",
-    BRAND_CONFIDENTIAL,
+    `${brandLinkMarkdown()} \u00b7 confidential`,
     "",
-    `Prepared by ${BRAND_NAME}. Report style: ${theme.name}.`,
+    `Prepared by ${brandLinkMarkdown()}. Report style: ${theme.name}.`,
     "",
     `**Student:** ${body(report.name)}`,
     `**OSID:** ${normaliseOsid(report.osid)}`,

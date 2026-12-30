@@ -161,7 +161,8 @@ describe("file host index", { concurrency: false }, () => {
       assert.match(remoteBody, /<script>/);
       assert.doesNotMatch(remoteBody, /<script\b[^>]*\bsrc\s*=/i);
       assert.match(remoteBody, /id="file-find"/);
-      assert.equal(/https?:\/\//.test(remoteBody), false);
+      // The only absolute URL on the page is the Kerberos Security brand link.
+      assert.equal(/https?:\/\//.test(remoteBody.replaceAll("https://kerberossecurity.co.uk", "")), false);
 
       const mappedLocal = await serveFileRequest({
         method: "GET",
@@ -516,7 +517,8 @@ describe("file host index", { concurrency: false }, () => {
       assert.equal(remoteBody.includes(custom), false);
       assert.equal(remoteBody.includes(home), false);
       assert.doesNotMatch(remoteBody, /192\.0\.2\.77/);
-      assert.equal(/https?:\/\//.test(remoteBody), false);
+      // The only absolute URL on the page is the Kerberos Security brand link.
+      assert.equal(/https?:\/\//.test(remoteBody.replaceAll("https://kerberossecurity.co.uk", "")), false);
       const script = remoteBody.slice(remoteBody.indexOf("<script>") + "<script>".length, remoteBody.lastIndexOf("</script>"));
       assert.match(script, /toLowerCase/);
       assert.match(script, /Escape/);

@@ -1,6 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { FILE_HOST_COPY_SCRIPT } from "./transfer-plan.ts";
 import { uploadPublicPath } from "./upload-path.ts";
+import { brandLinkHtml } from "./brand.ts";
 import {
   UPLOAD_BATCH_CAP,
   UPLOAD_REQUEST_CAP,
@@ -304,6 +305,8 @@ footer { display: flex; justify-content: space-between; gap: 12px; margin: 22px 
   header { flex-direction: column; align-items: flex-start; }
   h1 { font-size: 22px; }
 }
+a.brand-link, a.brand-link:visited { color: inherit; text-decoration: none; }
+a.brand-link:hover, a.brand-link:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
 `;
 
 function connectionsTable(): string {
@@ -409,7 +412,7 @@ function indexHtml(listing: HostedFiles, local: boolean, error: string): string 
   const controls = local ? localControls(listing, error) : "";
   const connections = local ? connectionsTable() : "";
   const bodyRows = `${rows}<tr id="file-find-empty" hidden><td class="empty" colspan="4">No files match.</td></tr>`;
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>File transfer</title><style>${INDEX_STYLE}</style></head><body><div class="wrap"><div class="frame"><span class="tick tl"></span><span class="tick tr"></span><span class="tick bl"></span><span class="tick br"></span><header><div><p class="kicker">Kerberos Security</p><h1>File transfer</h1><p class="lede">These files are served for transfer. Default files stay at /name. Custom files are at /custom/name, and also at /name when the default folder does not already have that file.</p></div><p class="stamp">Kerberos Security</p></header>${controls}<h2>Files</h2>${fileFinder(listing.files.length)}<div class="scroll"><table id="files"><thead><tr><th>Name</th><th>Folder</th><th>Size</th><th>Get</th></tr></thead><tbody>${bodyRows}</tbody></table></div>${connections}<footer><span>Kerberos Security</span><span>File host</span></footer></div></div><script>${FILE_FIND_SCRIPT}${FILE_HOST_COPY_SCRIPT}</script></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>File transfer</title><style>${INDEX_STYLE}</style></head><body><div class="wrap"><div class="frame"><span class="tick tl"></span><span class="tick tr"></span><span class="tick bl"></span><span class="tick br"></span><header><div><p class="kicker">${brandLinkHtml()}</p><h1>File transfer</h1><p class="lede">These files are served for transfer. Default files stay at /name. Custom files are at /custom/name, and also at /name when the default folder does not already have that file.</p></div><p class="stamp">${brandLinkHtml()}</p></header>${controls}<h2>Files</h2>${fileFinder(listing.files.length)}<div class="scroll"><table id="files"><thead><tr><th>Name</th><th>Folder</th><th>Size</th><th>Get</th></tr></thead><tbody>${bodyRows}</tbody></table></div>${connections}<footer><span>${brandLinkHtml()}</span><span>File host</span></footer></div></div><script>${FILE_FIND_SCRIPT}${FILE_HOST_COPY_SCRIPT}</script></body></html>`;
 }
 
 function remember(
