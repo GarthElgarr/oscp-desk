@@ -18,6 +18,10 @@ import { SnmpBuilder } from "@/components/snmp-builder";
 import { SqlQueryBuilder } from "@/components/sql-query-builder";
 import { MailCard } from "@/components/mail-card";
 import { GoogleDorksBuilder } from "@/components/google-dorks-builder";
+import { CurlBuilder } from "@/components/curl-builder";
+import { JwtDecoderBuilder } from "@/components/jwt-decoder-builder";
+import { HashModeBuilder } from "@/components/hash-mode-builder";
+import { CodecBuilder } from "@/components/codec-builder";
 import { LootPick } from "@/components/loot-card";
 import { getLoot, getLootServer, HASH_KINDS, lootLines, lootPull, LOOT_HASHCAT, subscribeLoot, type LootKind } from "@/lib/loot";
 import { rdpPlan } from "@/lib/rdp-plan";
@@ -29,7 +33,7 @@ import { quoteHydraArg } from "@/lib/hydra-args";
 import { outputBasename, PLAIN_OUTPUT, sessionBasename } from "@/lib/output-name";
 import type { PortJump } from "@/lib/nmap-ports";
 
-export type ToolId = "msfvenom" | "identify" | "hashcat" | "john" | "hydra" | "nxc" | "local" | "udp" | "nmap" | "snmp" | "search" | "tunnel" | "wfuzz" | "impacket" | "ad" | "basic" | "ffuf" | "dirs" | "smb" | "bof" | "sqli" | "sql" | "adhour" | "client" | "mail" | "dorks";
+export type ToolId = "msfvenom" | "identify" | "hashcat" | "john" | "hydra" | "nxc" | "local" | "udp" | "nmap" | "snmp" | "search" | "tunnel" | "wfuzz" | "impacket" | "ad" | "basic" | "ffuf" | "dirs" | "smb" | "bof" | "sqli" | "sql" | "adhour" | "client" | "mail" | "dorks" | "curl" | "jwt" | "hashmode" | "codec";
 
 const LABELS: Record<ToolId, string> = {
   msfvenom: "msfvenom",
@@ -58,6 +62,10 @@ const LABELS: Record<ToolId, string> = {
   client: "client",
   mail: "mail",
   dorks: "dorks",
+  curl: "curl",
+  jwt: "JWT",
+  hashmode: "hash modes",
+  codec: "encode",
 };
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
@@ -2135,6 +2143,26 @@ export function Builders({ tools, tab, onTab, onJump }: { tools: ToolId[]; tab: 
       {current === "dorks" ? (
         <div className="scroll-mt-4">
           <GoogleDorksBuilder />
+        </div>
+      ) : null}
+      {current === "curl" ? (
+        <div className="scroll-mt-4">
+          <CurlBuilder />
+        </div>
+      ) : null}
+      {current === "jwt" ? (
+        <div className="scroll-mt-4">
+          <JwtDecoderBuilder />
+        </div>
+      ) : null}
+      {current === "hashmode" ? (
+        <div className="scroll-mt-4">
+          <HashModeBuilder />
+        </div>
+      ) : null}
+      {current === "codec" ? (
+        <div className="scroll-mt-4">
+          <CodecBuilder />
         </div>
       ) : null}
     </div>

@@ -292,6 +292,10 @@ const PLACES: SearchHit[] = [
   { key: "basic", label: "Base64 user and password", section: "Passwords", anchor: "builder-basic", tool: "basic", blob: "base64 basic auth delimiter burp username password" },
   { key: "mail", label: "Mail client", section: "Services", anchor: "builder-mail", tool: "mail", blob: "smtp pop3 imap starttls stls ehlo vrfy mail client" },
   { key: "dorks", label: "Google Dorks", section: "Builders", anchor: "builder-dorks", tool: "dorks", blob: "google dorks dork site filetype inurl intitle intext recon" },
+  { key: "curl", label: "curl / HTTP request builder", section: "Builders", anchor: "builder-curl", tool: "curl", blob: "curl http request headers cookie post json bearer" },
+  { key: "jwt", label: "JWT decoder", section: "Builders", anchor: "builder-jwt", tool: "jwt", blob: "jwt decode token header payload exp base64url" },
+  { key: "hashmode", label: "Hash identifier + mode picker", section: "Builders", anchor: "builder-hashmode", tool: "hashmode", blob: "hash identify hashcat mode john format md5 sha ntlm bcrypt" },
+  { key: "codec", label: "base64 / URL scratchpad", section: "Builders", anchor: "builder-codec", tool: "codec", blob: "base64 base64url url encode decode scratchpad" },
 ];
 
 function hitScore(label: string, value: string): number {
@@ -560,6 +564,10 @@ export function MethodDesk() {
     want("adhour", section === "Active Directory");
     want("bof", section === "Windows");
     want("dorks", false);
+    want("curl", false);
+    want("jwt", false);
+    want("hashmode", false);
+    want("codec", false);
     return tools;
   }, [section]);
 
@@ -898,7 +906,7 @@ export function MethodDesk() {
           />
           <SectionButton
             label="Builders"
-            count={26}
+            count={30}
             active={section === "Builders"}
             onClick={() => setSection("Builders")}
           />
