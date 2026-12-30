@@ -230,3 +230,73 @@ test("a custom folder is created, listed beside the default folder, and cleared"
     await rm(home, { recursive: true, force: true });
   }
 });
+
+test("custom folder files are listed again on every scan, including links that stay inside", async () => {
+  const home = await mkdtemp(path.join(tmpdir(), "oscp-custom-refresh-"));
+  const uploads = path.join(home, "uploads");
+  const custom = path.join(home, "custom-transfer");
+  const previousUploads = process.env.OSCP_UPLOADS;
+  const previousConfig = process.env.OSCP_FILE_HOST_CONFIG;
+  process.env.OSCP_UPLOADS = uploads;
+  process.env.OSCP_FILE_HOST_CONFIG = path.join(home, "config.json");
+  try {
+    await mkdir(uploads, { recursive: true });
+    await writeFile(path.join(uploads, "note.txt"), "default");
+    const saved = await setCustomFolder(custom);
+    assert.ok(!("error" in saved));
+
+    // A file dropped in after the folder was saved shows up on the next scan.
+    await writeFile(path.join(custom, "custom-note.txt"), "custom");
+    await writeFile(path.join(custom, "note.txt"), "custom-collision");
+    await symlink(path.join(custom, "custom-note.txt"), path.join(custom, "inside-link.txt"));
+    await symlink("custom-note.txt", path.join(custom, "relative-link.txt"));
+    const outside = path.join(home, "outside.txt");
+    await writeFile(outside, "outside");
+    await symlink(outside, path.join(custom, "outside-link.txt"));
+    await symlink(path.join(custom, "missing.txt"), path.join(custom, "dangling.txt"));
+    await symlink(home, path.join(custom, "outside-dir"));
+
+    const listing = await listHostedFiles();
+    assert.equal(listing.customRoot, custom);
+    assert.equal(listing.customError, "");
+    const customNames = listing.files.filter((file) => file.source === "custom").map((file) => file.name).sort();
+    assert.deepEqual(customNames, ["custom-note.txt", "inside-link.txt", "note.txt", "relative-link.txt"]);
+    assert.equal(listing.files.some((file) => file.source === "default" && file.name === "note.txt"), true);
+    assert.equal(listing.files.find((file) => file.source === "custom" && file.name === "inside-link.txt")?.size, 6);
+
+    assert.equal((await readHosted("custom/inside-link.txt"))?.bytes.toString(), "custom");
+    assert.equal((await readHosted("custom/relative-link.txt"))?.bytes.toString(), "custom");
+    assert.equal(await readHosted("custom/outside-link.txt"), null);
+    assert.equal(await readHosted("custom/dangling.txt"), null);
+    assert.equal(await readHosted("custom/outside-dir/outside.txt"), null);
+    assert.equal((await readHosted("note.txt"))?.bytes.toString(), "default");
+    assert.equal((await readHosted("custom/note.txt"))?.bytes.toString(), "custom-collision");
+    assert.equal(await readFile(outside, "utf8"), "outside");
+
+    // A later file is picked up by the next scan, with no cached listing.
+    await writeFile(path.join(custom, "later.txt"), "later");
+    const again = await listHostedFiles();
+    assert.equal(again.files.some((file) => file.source === "custom" && file.name === "later.txt"), true);
+
+    // Changing the saved folder is read fresh from the config file.
+    const other = path.join(home, "other-transfer");
+    await mkdir(other);
+    await writeFile(path.join(other, "other-note.txt"), "other");
+    assert.ok(!("error" in (await setCustomFolder(other))));
+    const moved = await listHostedFiles();
+    assert.equal(moved.customRoot, other);
+    assert.deepEqual(moved.files.filter((file) => file.source === "custom").map((file) => file.name), ["other-note.txt"]);
+
+    // A saved folder that disappears is reported instead of silently listing nothing.
+    await rm(other, { recursive: true, force: true });
+    const gone = await listHostedFiles();
+    assert.match(gone.customError, /missing/);
+    assert.equal(gone.files.some((file) => file.source === "custom"), false);
+  } finally {
+    if (previousUploads === undefined) delete process.env.OSCP_UPLOADS;
+    else process.env.OSCP_UPLOADS = previousUploads;
+    if (previousConfig === undefined) delete process.env.OSCP_FILE_HOST_CONFIG;
+    else process.env.OSCP_FILE_HOST_CONFIG = previousConfig;
+    await rm(home, { recursive: true, force: true });
+  }
+});

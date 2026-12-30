@@ -642,3 +642,60 @@ function postFiles(fields: Record<string, string>, files: { name: string; bytes:
     body,
   });
 }
+
+describe("file host refresh", { concurrency: false }, () => {
+  test("custom folder rows, the refresh button, and no-store on every reload", async () => {
+    const home = await mkdtemp(path.join(tmpdir(), "oscp-file-host-refresh-"));
+    const dir = path.join(home, "uploads");
+    const custom = path.join(home, "custom-transfer");
+    process.env.OSCP_UPLOADS = dir;
+    process.env.OSCP_FILE_HOST_CONFIG = path.join(home, "config.json");
+    clearConnectionLog();
+    try {
+      await mkdir(dir, { recursive: true });
+      await writeFile(path.join(dir, "custom-note.txt"), "default");
+      const saved = await postForm({ action: "set-folder", folder: custom });
+      assert.equal(saved.status, 303);
+      assert.equal(saved.headers.location, "/");
+
+      const before = await serveFileRequest({ method: "GET", url: "/", remoteAddress: "127.0.0.1", userAgent: "desk" });
+      assert.doesNotMatch(String(before.body), /badge custom">custom<\/span><\/td><td class="size">6 bytes/);
+
+      await writeFile(path.join(custom, "custom-note.txt"), "custom");
+      await symlink(path.join(custom, "custom-note.txt"), path.join(custom, "linked-note.txt"));
+
+      for (const remoteAddress of ["127.0.0.1", "192.0.2.10"]) {
+        for (const url of ["/", "/?refresh=1"]) {
+          const page = await serveFileRequest({ method: "GET", url, remoteAddress, userAgent: "desk" });
+          const body = String(page.body);
+          assert.equal(page.status, 200);
+          assert.equal(page.headers["cache-control"], "no-store");
+          assert.match(body, /<a class="refresh" id="file-refresh" href="\/">Refresh<\/a>/);
+          assert.doesNotMatch(body, /<form class="refresh"/);
+          assert.match(
+            body,
+            /<tr><td><a href="\/custom\/custom-note\.txt">custom-note\.txt<\/a><\/td><td><span class="badge custom">custom<\/span><\/td><td class="size">6 bytes<\/td><td class="get-cell"><a class="get" href="\/custom\/custom-note\.txt">download<\/a><button type="button" class="copy-cmd" data-os="linux" data-href="\/custom\/custom-note\.txt" data-name="custom-note\.txt" data-label="Linux">Linux<\/button><button type="button" class="copy-cmd" data-os="windows" data-href="\/custom\/custom-note\.txt" data-name="custom-note\.txt" data-label="Windows">Windows<\/button><\/td><\/tr>/,
+          );
+          assert.match(body, /href="\/custom\/linked-note\.txt"/);
+          assert.match(body, /<span class="badge default">default<\/span>/);
+          assert.doesNotMatch(body, /innerHTML/);
+        }
+      }
+
+      const linked = await serveFileRequest({ method: "GET", url: "/custom/linked-note.txt", remoteAddress: "192.0.2.10", userAgent: "curl/8.0" });
+      assert.equal(linked.status, 200);
+      assert.equal(Buffer.isBuffer(linked.body) ? linked.body.toString() : "", "custom");
+
+      const head = await serveFileRequest({ method: "GET", url: "/", remoteAddress: "127.0.0.1", userAgent: "desk" });
+      assert.match(String(head.body), /id="file-find-clear">Clear<\/button><a class="refresh"/);
+
+      const remotePost = await postForm({ action: "clear-folder" }, { remoteAddress: "192.0.2.10" });
+      assert.equal(remotePost.status, 403);
+    } finally {
+      clearConnectionLog();
+      delete process.env.OSCP_UPLOADS;
+      delete process.env.OSCP_FILE_HOST_CONFIG;
+      await rm(home, { recursive: true, force: true });
+    }
+  });
+});

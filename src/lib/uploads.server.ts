@@ -154,6 +154,18 @@ function insideDir(parent: string, child: string): boolean {
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
 
+/**
+ * A symlink is listed and served only when it points at a regular file that stays
+ * inside the same folder. Links that leave the folder, dangle, or loop are skipped.
+ */
+async function linkedFileInside(rootReal: string, full: string): Promise<{ size: number; mtime: number } | null> {
+  const real = await realpath(full).catch(() => null);
+  if (!real || !insideDir(rootReal, real)) return null;
+  const target = await lstat(real).catch(() => null);
+  if (!target?.isFile()) return null;
+  return { size: target.size, mtime: target.mtimeMs };
+}
+
 async function listTree(rootReal: string, source: UploadSource, skipReal: string): Promise<UploadFile[]> {
   const files: UploadFile[] = [];
 
@@ -162,8 +174,22 @@ async function listTree(rootReal: string, source: UploadSource, skipReal: string
     for (const entry of entries) {
       if (entry.name.startsWith(".")) continue;
       const full = path.join(dir, entry.name);
-      if (entry.isSymbolicLink()) continue;
-      if (entry.isDirectory()) {
+      // Judge each entry by its own lstat, not the directory record, so the type is always known.
+      const st = await lstat(full).catch(() => null);
+      if (!st) continue;
+      if (st.isSymbolicLink()) {
+        const linked = await linkedFileInside(rootReal, full);
+        if (linked) {
+          files.push({
+            name: path.relative(rootReal, full).split(path.sep).join("/"),
+            size: linked.size,
+            mtime: linked.mtime,
+            source,
+          });
+        }
+        continue;
+      }
+      if (st.isDirectory()) {
         if (skipReal) {
           const child = await realpath(full).catch(() => null);
           if (child && child === skipReal) continue;
@@ -171,8 +197,6 @@ async function listTree(rootReal: string, source: UploadSource, skipReal: string
         await walk(full);
         continue;
       }
-      if (!entry.isFile()) continue;
-      const st = await lstat(full);
       if (!st.isFile()) continue;
       files.push({
         name: path.relative(rootReal, full).split(path.sep).join("/"),
@@ -241,11 +265,17 @@ async function readInside(root: string, rel: string): Promise<{ name: string; by
   const inside = path.relative(realRoot, full);
   if (inside.startsWith("..") || path.isAbsolute(inside)) return null;
   const st = await lstat(full).catch(() => null);
-  if (!st?.isFile() || st.size > MAX_BYTES) return null;
+  if (!st) return null;
+  if (st.isSymbolicLink()) {
+    // Same rule as the listing: a link to a file inside this folder can be downloaded.
+    if (!(await linkedFileInside(realRoot, full))) return null;
+  } else if (!st.isFile() || st.size > MAX_BYTES) return null;
   const real = await realpath(full);
   const stillInside = path.relative(realRoot, real);
   if (stillInside.startsWith("..") || path.isAbsolute(stillInside)) return null;
-  return { name: path.basename(real), bytes: await readFile(real) };
+  const target = await lstat(real).catch(() => null);
+  if (!target?.isFile() || target.size > MAX_BYTES) return null;
+  return { name: path.basename(full), bytes: await readFile(real) };
 }
 
 export async function readUpload(rel: string): Promise<{ name: string; bytes: Buffer } | null> {
