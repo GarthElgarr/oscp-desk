@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Camera, Download, ExternalLink, FolderDown } from "lucide-react";
+import { Camera, Download, ExternalLink, FolderDown, Package } from "lucide-react";
 import { ReportBackup } from "@/components/report-backup";
 import { ReportDiskAutosave } from "@/components/report-disk-autosave";
+import {
+  ReportCountsLine,
+  ReportFlagChecklist,
+  SubmissionZipNote,
+} from "@/components/report-submission-panel";
 import { REPORT_THEMES, resolveTheme } from "@/lib/report-theme";
 import {
   addShotMeta,
@@ -49,6 +54,8 @@ import {
 import { reportHtml } from "@/lib/report-html";
 import { reportMarkdown } from "@/lib/report-md";
 import { buildReportPdf } from "@/lib/report-pdf";
+import { reportCounts, submissionManifest, submissionReadme } from "@/lib/report-submission";
+import { buildZip, type ZipEntry } from "@/lib/zip-store";
 import { TERM_HINT, wrapTermSelection } from "@/lib/report-term";
 import { packCommands } from "@/lib/exam-rules";
 import { previewPathPrefix } from "@/lib/preview-path-prefix";
@@ -738,7 +745,7 @@ export function ReportWriter() {
   const [openId, setOpenId] = useState<string>("standalone-1");
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
-  const [busy, setBusy] = useState<"html" | "pdf" | "md" | null>(null);
+  const [busy, setBusy] = useState<"html" | "pdf" | "md" | "zip" | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [confirmReset, setConfirmReset] = useState(false);
@@ -1250,7 +1257,60 @@ export function ReportWriter() {
     }
   }
 
+  async function exportSubmissionZip() {
+    if (!report) return;
+    setBusy("zip");
+    setError("");
+    try {
+      const files = await filesFor(report);
+      const loaded = new Set(
+        [...files.entries()].filter(([, shot]) => shotBytes(shot).length > 0).map(([id]) => id),
+      );
+      const manifest = submissionManifest(report, reportFileBase(report), loaded);
+      const encoder = new TextEncoder();
+      const images = new Map(
+        [...files.entries()].map(
+          ([id, shot]) => [id, { jpeg: shotBytes(shot), w: shot.w, h: shot.h }] as const,
+        ),
+      );
+      const entries: ZipEntry[] = [
+        { path: manifest.reportFiles[0], data: new Uint8Array(buildReportPdf(report, images)) },
+        { path: manifest.reportFiles[1], data: encoder.encode(reportHtml(report, files)) },
+        { path: manifest.reportFiles[2], data: encoder.encode(reportMarkdown(report)) },
+      ];
+      for (const shot of manifest.shots) {
+        const stored = files.get(shot.id);
+        if (!shot.present || !stored) continue;
+        entries.push({ path: shot.path, data: shotBytes(stored) });
+      }
+      entries.push({ path: "README.txt", data: encoder.encode(submissionReadme(manifest)) });
+      const zip = buildZip(entries);
+      download(manifest.zipName, new Blob([new Uint8Array(zip)], { type: "application/zip" }));
+      setNotice(
+        manifest.empty
+          ? `Saved ${manifest.zipName} with the PDF, HTML and Markdown report. No screenshots yet.`
+          : `Saved ${manifest.zipName} with the PDF, HTML and Markdown report and ${manifest.includedShots} screenshot${manifest.includedShots === 1 ? "" : "s"}.`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The submission ZIP could not be built.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   if (!report) return null;
+
+  const loadedIds = shotsReady ? new Set(shots.keys()) : undefined;
+  const counts = reportCounts(report, loadedIds);
+  const zipManifest = shotsReady
+    ? submissionManifest(
+        report,
+        reportFileBase(report),
+        new Set(
+          [...shots.entries()].filter(([, shot]) => shotBytes(shot).length > 0).map(([id]) => id),
+        ),
+      )
+    : null;
 
   return (
     <article
@@ -1287,6 +1347,7 @@ export function ReportWriter() {
             The hosts you started have a write-up, the flags you claimed, and a screenshot.
           </p>
         )}
+        <ReportFlagChecklist />
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
@@ -1314,6 +1375,16 @@ export function ReportWriter() {
           >
             <Download className="size-4" aria-hidden="true" />
             {busy === "md" ? "Building Markdown" : "Download Markdown"}
+          </button>
+          <button
+            type="button"
+            data-export-submission-zip
+            onClick={() => void exportSubmissionZip()}
+            disabled={busy !== null}
+            className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-primary bg-raised px-3 text-sm text-fg disabled:opacity-40"
+          >
+            <Package className="size-4" aria-hidden="true" />
+            {busy === "zip" ? "Building ZIP" : "Export submission ZIP"}
           </button>
           <a
             href={reportHref()}
@@ -1352,6 +1423,10 @@ export function ReportWriter() {
           >
             {preview ? "Hide preview" : "Preview"}
           </button>
+        </div>
+        <div className="flex flex-col gap-1">
+          <ReportCountsLine counts={counts} />
+          <SubmissionZipNote manifest={zipManifest} />
         </div>
         {error ? <p className="text-sm text-dead">{error}</p> : null}
         {notice ? <p className="text-sm text-muted">{notice}</p> : null}
