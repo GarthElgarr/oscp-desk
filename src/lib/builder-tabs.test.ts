@@ -17,7 +17,7 @@ test("the directory and buffer tabs are named dirs and bof", () => {
   const smb = study.slice(study.indexOf("export function SmbBuilder"));
   assert.equal(smb.includes('<Field label="TOOL"><select'), false);
   assert.match(smb, /SMB_TOOLS/);
-  const desk = readFileSync(new URL("../components/method-desk.tsx", import.meta.url), "utf8");
+  const desk = readFileSync(new URL("./desk-places.ts", import.meta.url), "utf8");
   assert.match(desk, /\{ key: "smbclient", label: "smbclient builder", section: "Builders", anchor: "builder-smb", tool: "smb"/);
   assert.match(desk, /\{ key: "smbmap", label: "smbmap builder", section: "Builders", anchor: "builder-smb", tool: "smb"/);
 });
@@ -44,8 +44,9 @@ test("the Google Dorks builder is registered on the Builders tab", () => {
   assert.match(panel, /target="_blank"/);
   assert.match(panel, /rel="noopener noreferrer"/);
   assert.match(panel, /placeholder="example.com"/);
-  const desk = readFileSync(new URL("../components/method-desk.tsx", import.meta.url), "utf8");
+  const desk = readFileSync(new URL("./desk-places.ts", import.meta.url), "utf8");
+  const methodDesk = readFileSync(new URL("../components/method-desk.tsx", import.meta.url), "utf8");
   assert.match(desk, /\{ key: "dorks", label: "Google Dorks", section: "Builders", anchor: "builder-dorks", tool: "dorks"/);
-  assert.match(desk, /want\("dorks", false\)/);
-  assert.match(desk, /count=\{30\}/);
+  assert.match(methodDesk, /want\("dorks", false\)/);
+  assert.match(methodDesk, /count=\{30\}/);
 });
