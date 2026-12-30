@@ -1,8 +1,9 @@
 /** Presentation for the exported exam report. The editor keeps the desk look. */
 
 import { terminalFlavorCss } from "./report-theme-flavor.ts";
+import { BRAND_NAME, brandLinkHtml } from "./brand.ts";
 
-export const BRAND_NAME = "Kerberos Security";
+export { BRAND_NAME };
 export const BRAND_KICKER = "KERBEROS SECURITY";
 export const BRAND_CONFIDENTIAL = "Kerberos Security \u00b7 confidential";
 export const DEFAULT_REPORT_THEME = "kerberos";
@@ -665,13 +666,13 @@ export function pdfHeadingFont(theme: ReportTheme): string {
 /** Original key mark. Not a third-party logo. */
 export function kerberosMark(large: boolean): string {
   const cls = large ? "wordmark wordmark-lg" : "wordmark";
-  return `<span class="${cls}"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect x="1.6" y="1.6" width="28.8" height="28.8" rx="4" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="13" cy="16" r="3.1" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M16.1 16H25.2M21.2 16v3.3M24.4 16v2.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/></svg><span>${BRAND_NAME}</span></span>`;
+  return `<span class="${cls}"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false"><rect x="1.6" y="1.6" width="28.8" height="28.8" rx="4" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="13" cy="16" r="3.1" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M16.1 16H25.2M21.2 16v3.3M24.4 16v2.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="square"/></svg><span>${brandLinkHtml()}</span></span>`;
 }
 
 export function brandLockup(logoSrc: string | null, large: boolean): string {
   if (!logoSrc) return kerberosMark(large);
   const cls = large ? "lockup lockup-lg" : "lockup";
-  return `<span class="${cls}"><img class="logo" alt="" src="${logoSrc}" /><span>${BRAND_NAME}</span></span>`;
+  return `<span class="${cls}"><img class="logo" alt="" src="${logoSrc}" /><span>${brandLinkHtml()}</span></span>`;
 }
 
 function stack(font: ReportFont): string {
@@ -748,6 +749,8 @@ export function themeDocumentCss(theme: ReportTheme): string {
     .rule-none h2 { border-bottom: 0; }
     p { margin: 0.35rem 0 0.7rem; }
     a { color: ${theme.link}; }
+    a.brand-link, a.brand-link:visited { color: inherit; text-decoration: none; }
+    a.brand-link:hover, a.brand-link:focus-visible { text-decoration: underline; text-underline-offset: 0.2em; }
     .letterhead, .colophon {
       display: flex;
       align-items: center;

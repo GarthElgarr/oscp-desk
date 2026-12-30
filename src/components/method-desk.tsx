@@ -17,6 +17,7 @@ import { LootCard } from "@/components/loot-card";
 import { NotesPanel } from "@/components/notes-panel";
 import { InstallTools } from "@/components/install-tools";
 import { GlobalConfig } from "@/components/global-config";
+import { BrandLink } from "@/components/brand-link";
 import { CoverImage } from "@/components/cover-image";
 import { MatrixRain } from "@/components/matrix-rain";
 import { RainColor } from "@/components/rain-color";
@@ -644,7 +645,7 @@ export function MethodDesk() {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <p className="font-mono text-xs tracking-widest text-primary">FIELD NOTES</p>
-                <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Kerberos Security Desk</h1>
+                <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl"><BrandLink /> Desk</h1>
                 <p className="mt-1 max-w-2xl text-sm text-muted">
                   Each check is a description, then an example of a result that means pursue, and an example that means stop and move on. Click a title to open that card, and click it again to close it. Mark ticks it done. Unsure means you think it is done and you will check it later. Reset desk clears both ticks and the runs. Notes, loot, and the report stay until you delete those yourself.
                 </p>

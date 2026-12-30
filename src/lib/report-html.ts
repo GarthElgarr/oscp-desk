@@ -1,5 +1,5 @@
+import { brandLinkHtml } from "./brand.ts";
 import {
-  BRAND_CONFIDENTIAL,
   BRAND_KICKER,
   BRAND_NAME,
   brandLockup,
@@ -196,7 +196,7 @@ export function reportHtml(report: ExamReport, shots: Map<string, ShotFile>): st
     ${theme.kind === "hacker" ? `<div class="flavor" aria-hidden="true"></div>` : ""}
     <div>
       ${coverLockup}
-      <p class="kicker">${BRAND_KICKER}</p>
+      <p class="kicker">${brandLinkHtml(BRAND_KICKER)}</p>
       <h1>OSCP Exam Report</h1>
     </div>
     <table class="meta">
@@ -231,7 +231,7 @@ export function reportHtml(report: ExamReport, shots: Map<string, ShotFile>): st
   ${refs.length ? `<h2>9. References</h2><ul>${refs.map((ref) => `<li><a href="${esc(ref.url)}" rel="noopener noreferrer">${esc(ref.title)}</a> — ${esc(ref.host)}</li>`).join("")}</ul>` : ""}
 </main>
 <footer class="colophon">
-  <span>${BRAND_CONFIDENTIAL}</span>
+  <span>${brandLinkHtml()} &middot; confidential</span>
   <span>${esc(normaliseOsid(report.osid))}</span>
 </footer>
 </body>

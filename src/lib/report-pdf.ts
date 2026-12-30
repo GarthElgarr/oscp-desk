@@ -1,3 +1,4 @@
+import { KERBEROS_SECURITY_URL } from "./brand.ts";
 import { pdfFlavorLabel } from "./report-theme-flavor.ts";
 import {
   BRAND_CONFIDENTIAL,
@@ -342,6 +343,7 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
       textX = LEFT + dw + 6;
     }
     next.cmds.push(`${headerColor} rg`, "BT", "/F2 9 Tf", `1 0 0 1 ${textX} 812 Tm`, `${pdfString(BRAND_NAME)} Tj`, "ET");
+    next.links.push({ url: KERBEROS_SECURITY_URL, x: textX, y: 810, w: textWidth(BRAND_NAME, 9, false), h: 12 });
     const id = fit(normaliseOsid(report.osid), 9, 140);
     const idW = textWidth(id, 9, false);
     const idX = Math.max(textX + 120, RIGHT - idW);
@@ -355,6 +357,7 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
     if (theme.chrome === "band") next.cmds.push(`${band} rg`, `0 0 ${PAGE_W} 42 re f`);
     decor(next, 0, 0, PAGE_W, 40, theme.chrome === "band" ? theme.band : theme.paper);
     next.cmds.push(`${headerColor} rg`, "BT", "/F1 8 Tf", `1 0 0 1 ${LEFT} 28 Tm`, `${pdfString(BRAND_CONFIDENTIAL)} Tj`, "ET");
+    next.links.push({ url: KERBEROS_SECURITY_URL, x: LEFT, y: 26, w: textWidth(BRAND_NAME, 8, false), h: 11 });
     next.cmds.push(`${headerColor} rg`, "BT", "/F1 8 Tf", `1 0 0 1 ${(RIGHT - pageW).toFixed(2)} 28 Tm`, `${pdfString(pageLabel)} Tj`, "ET");
     if (theme.chrome === "line" || theme.chrome === "double") {
       next.cmds.push(`${accent} RG`, "0.8 w", `${LEFT} 40 m ${RIGHT} 40 l S`);
@@ -806,7 +809,7 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
     }
   }
 
-  function coverLine(text: string, font: Font, size: number, color: string, center: boolean) {
+  function coverLine(text: string, font: Font, size: number, color: string, center: boolean, linkUrl?: string) {
     const shown = normalize(text);
     const mono = font === "F3" || (font === "F2" && theme.headingFont === "mono");
     const width = textWidth(shown, size, mono);
@@ -814,6 +817,7 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
     need(size + 8);
     y -= size;
     cur().cmds.push(`${color} rg`, "BT", `/${font} ${size} Tf`, `1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm`, `${pdfString(shown)} Tj`, "ET");
+    if (linkUrl) cur().links.push({ url: linkUrl, x, y: y - 2, w: Math.max(8, width), h: size + 3 });
     y -= 6;
   }
 
@@ -908,7 +912,7 @@ export function buildReportPdf(report: ExamReport, shots: Map<string, JpegShot>)
   const coverInk = onSlab ? bandInk : ink;
   const coverMuted = onSlab ? bandInk : muted;
   const centered = theme.cover === "centered";
-  coverLine(BRAND_KICKER, theme.headingFont === "mono" ? "F3" : "F1", 11, coverMuted, centered);
+  coverLine(BRAND_KICKER, theme.headingFont === "mono" ? "F3" : "F1", 11, coverMuted, centered, KERBEROS_SECURITY_URL);
   coverLine("OSCP Exam Report", "F2", 22, coverInk, centered);
   gap(10);
   meta("Student", report.name);
