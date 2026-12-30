@@ -17,6 +17,7 @@ import { LootCard } from "@/components/loot-card";
 import { NotesPanel } from "@/components/notes-panel";
 import { InstallTools } from "@/components/install-tools";
 import { GlobalConfig } from "@/components/global-config";
+import { CoverageTracker } from "@/components/coverage-tracker";
 import { BrandLink } from "@/components/brand-link";
 import { CoverImage } from "@/components/cover-image";
 import { MatrixRain } from "@/components/matrix-rain";
@@ -841,6 +842,18 @@ export function MethodDesk() {
               setOpenOnly(false);
               setSection("Active Directory");
               setJump({ anchor: "panel-bloodhound", n: Date.now() });
+            }}
+          />
+          <CoverageTracker
+            done={done}
+            unsure={unsure}
+            hidden={hiddenIds}
+            onOpenCard={(cardId, cardSection) => {
+              setQuery("");
+              setOpenOnly(false);
+              setSection(cardSection);
+              setOpenCard(cardId);
+              setJump({ anchor: `card-${cardId}`, n: Date.now() });
             }}
           />
         </div>

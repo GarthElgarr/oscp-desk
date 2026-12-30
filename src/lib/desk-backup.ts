@@ -80,6 +80,15 @@ import {
   parseExamTimeline,
   type ExamTimeline,
 } from "./exam-timeline.ts";
+import {
+  coverageDismissalsHaveAny,
+  emptyCoverageDismissals,
+  parseCoverageDismissals,
+  readCoverageDismissals,
+  reloadCoverageDismissals,
+  writeCoverageDismissals,
+  type CoverageDismissals,
+} from "./coverage-dismiss.ts";
 import { reloadExam } from "./exam-lock.ts";
 import { LOOT_STORE_KEY, getLoot, parseStoredLoot, reloadLoot, replaceLoot, type LootItem } from "./loot.ts";
 import { reloadMatrixColor } from "./matrix-color.ts";
@@ -111,7 +120,8 @@ export type DeskBackupSection =
   | "ticks"
   | "preferences"
   | "examFlags"
-  | "examTimeline";
+  | "examTimeline"
+  | "coverageDismissals";
 
 export type DeskBackupV2 = {
   schemaVersion: number;
@@ -128,6 +138,7 @@ export type DeskBackupV2 = {
   preferences?: DeskPreferences;
   examFlags?: ExamFlagTracker;
   examTimeline?: ExamTimeline;
+  coverageDismissals?: CoverageDismissals;
 };
 
 export type DeskBackupExport = {
@@ -158,6 +169,7 @@ const SECTION_LABEL: Record<DeskBackupSection, string> = {
   preferences: "preferences",
   examFlags: "exam flags",
   examTimeline: "exam time tracker",
+  coverageDismissals: "coverage dismissals",
 };
 
 function joinAnd(parts: string[]): string {
@@ -307,6 +319,9 @@ function includedSections(backup: DeskBackupV2): DeskBackupSection[] {
   if (backup.preferences && preferencesHaveAny(backup.preferences)) included.push("preferences");
   if (backup.examFlags && examFlagsHaveAny(backup.examFlags)) included.push("examFlags");
   if (backup.examTimeline && timelineHasAny(backup.examTimeline)) included.push("examTimeline");
+  if (backup.coverageDismissals && coverageDismissalsHaveAny(backup.coverageDismissals)) {
+    included.push("coverageDismissals");
+  }
   return included;
 }
 
@@ -329,6 +344,7 @@ export function buildDeskBackup(storage: StorageLike, when: Date): DeskBackupExp
   const preferences = readPreferences(storage);
   const examFlags = readExamFlags(storage);
   const examTimeline = readExamTimeline(storage);
+  const coverageDismissals = readCoverageDismissals(storage);
   const backup: DeskBackupV2 = {
     schemaVersion: DESK_BACKUP_SCHEMA,
     app: DESK_BACKUP_APP,
@@ -344,6 +360,7 @@ export function buildDeskBackup(storage: StorageLike, when: Date): DeskBackupExp
     preferences,
     examFlags,
     examTimeline,
+    coverageDismissals,
   };
   return {
     filename: backupFilename(when),
@@ -365,6 +382,7 @@ function notifyLiveStores(restored: DeskBackupSection[]) {
   }
   if (restored.includes("examFlags")) reloadExamFlags();
   if (restored.includes("examTimeline")) reloadExamTimeline();
+  if (restored.includes("coverageDismissals")) reloadCoverageDismissals();
   if (restored.includes("report")) {
     window.dispatchEvent(new Event(REPORT_EXTERNAL_EVENT));
   }
@@ -508,6 +526,15 @@ function applyV2(storage: StorageLike, row: Record<string, unknown>): DeskBackup
     }
   }
 
+  if (row.coverageDismissals !== undefined) {
+    const coverageDismissals = parseCoverageDismissals(row.coverageDismissals);
+    if (!coverageDismissals) skipped.push("coverageDismissals");
+    else {
+      writeCoverageDismissals(storage, coverageDismissals);
+      restored.push("coverageDismissals");
+    }
+  }
+
   notifyLiveStores(restored);
   return { ok: true, restored, skipped, legacy: false };
 }
@@ -545,7 +572,8 @@ export function importDeskBackup(raw: string, storage: StorageLike | null = brow
     row.loot !== undefined ||
     row.ticks !== undefined ||
     row.examFlags !== undefined ||
-    row.examTimeline !== undefined;
+    row.examTimeline !== undefined ||
+    row.coverageDismissals !== undefined;
   if (!looksV2) return { ok: false, error: "That file is not a desk backup." };
 
   if (row.app !== undefined && row.app !== DESK_BACKUP_APP) {
@@ -573,6 +601,7 @@ export function exportDeskBackup(when = new Date()): DeskBackupExport {
       preferences: emptyPreferences(),
       examFlags: emptyExamFlags(),
       examTimeline: emptyExamTimeline(),
+      coverageDismissals: emptyCoverageDismissals(),
     };
     return { filename: backupFilename(when), json: JSON.stringify(empty, null, 2), backup: empty, included: [] };
   }
