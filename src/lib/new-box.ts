@@ -9,6 +9,7 @@ import { AD_HOUR_KEY, METHOD_DONE_KEY, METHOD_UNSURE_KEY } from "./desk-ticks.ts
 import { clearRunsAndLoot } from "./live-jobs.ts";
 import { clearLoot } from "./loot.ts";
 import { clearNotes } from "./notes.ts";
+import { COVERAGE_DISMISS_KEY } from "./coverage-dismiss.ts";
 
 export const NEW_BOX_EVENT = "oscp-desk-new-box";
 
@@ -29,6 +30,7 @@ function clearTickKeys(storage: Storage) {
   storage.removeItem(METHOD_DONE_KEY);
   storage.removeItem(METHOD_UNSURE_KEY);
   storage.removeItem(AD_HOUR_KEY);
+  storage.removeItem(COVERAGE_DISMISS_KEY);
 }
 
 function notifyLiveDesk() {
@@ -48,11 +50,11 @@ export function clearNewBoxStores(): void {
 }
 
 export function newBoxConfirmNote(): string {
-  return "This clears Target IP, loot, notes, saved runs, methodology ticks, unsure marks, and the AD hour checklist. Custom cards, card edits, card order, hidden cards, card colors, layout, builder and tunnel edits, Kali IP, interface, ports, theme, Matrix color, NET I/O, exam lock, the exam flag tracker, and the report stay.";
+  return "This clears Target IP, loot, notes, saved runs, methodology ticks, unsure marks, the AD hour checklist, and coverage dismissals. Custom cards, card edits, card order, hidden cards, card colors, layout, builder and tunnel edits, Kali IP, interface, ports, theme, Matrix color, NET I/O, exam lock, the exam flag tracker, and the report stay.";
 }
 
 export function newBoxDoneNote(): string {
-  return "New box is ready. Target IP, loot, notes, saved runs, and methodology ticks were cleared. Custom cards, layout, colors, Kali IP, and settings stayed.";
+  return "New box is ready. Target IP, loot, notes, saved runs, methodology ticks, and coverage dismissals were cleared. Custom cards, layout, colors, Kali IP, and settings stayed.";
 }
 
 /**
